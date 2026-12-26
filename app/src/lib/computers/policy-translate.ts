@@ -1,4 +1,4 @@
-import { translateBoundary } from "@/lib/api/generated/boundaries/boundaries";
+import { translateBoundary } from "@/lib/api/domains/governance";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 /** Whether a rule compiles against the policy schema, and the compiler's words when it does not. */

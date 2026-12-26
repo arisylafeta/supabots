@@ -1,7 +1,8 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { batchCreateApprovalRules } from "@/lib/api/generated/approval-rules/approval-rules";
-import type { ApprovalRuleDraftAuthoring } from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import type { QueryClient } from "@tanstack/react-query";
+import { batchCreateApprovalRules } from "@/lib/api/domains/approvals";
+import { invMut, once } from "@/lib/api/every-page";
+import type { ApprovalRuleDraftAuthoring } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { type ApprovalRuleInput, approvalsKey } from "@/lib/approvals";
 import { approvalRuleKeys } from "./queries";
 
@@ -15,21 +16,12 @@ export type ApprovalRuleAuthoring = ApprovalRuleDraftAuthoring;
  * saying what is wrong, unless every rule checks, and records the save once with the rules before
  * and after.
  */
-export const saveTeamRulesMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: (variables: {
-      rules: ApprovalRuleInput[];
-      authoring?: ApprovalRuleAuthoring;
-    }) =>
-      batchCreateApprovalRules(
-        organizationId(),
-        variables,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      ),
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: approvalsKey }),
-        queryClient.invalidateQueries({ queryKey: approvalRuleKeys.all }),
-      ]),
-  });
+export const saveTeamRulesMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [approvalsKey, approvalRuleKeys.all],
+    (v: { rules: ApprovalRuleInput[]; authoring?: ApprovalRuleAuthoring }) =>
+      batchCreateApprovalRules(organizationId(), v, once(), {
+        fallback: FALLBACK,
+      }),
+  );

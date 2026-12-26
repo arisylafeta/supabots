@@ -600,7 +600,7 @@ describe("Skill Marketplace HTTP routes", () => {
         heldSkills: async () => new Set(),
         skillsGiven: async () => true,
         rememberSkillsGiven: async () => {},
-        includeEveryBotInLearning: async () => {},
+        includeEveryBotInLearning: async () => [],
       });
 
       // Marketplace install passes autoGrant: false -> zero automatic Bot grants
@@ -633,6 +633,9 @@ describe("Skill Marketplace HTTP routes", () => {
       store: store as unknown as PluginStore,
       requireUser,
       canUseBot: async () => true,
+      connect: undefined,
+      composio: undefined,
+      shared: undefined,
       activeProvider: "composio",
       activeVendor: "Composio",
       appOfUrl: () => null,

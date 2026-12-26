@@ -123,9 +123,6 @@ export type LinkedThread = {
   link: string;
 };
 
-/** What `link_to_thread` answers. */
-export type LinkResult = { threads: LinkedThread[] };
-
 /**
  * What `follow_up` and `stop` answer when they reached the task, and what the conversation draws the
  * task's card from: the task, and for the model what happens next.
@@ -181,21 +178,6 @@ export function readDelegateResult(text: unknown): DelegateResult | null {
   return result as DelegateResult;
 }
 
-/** The threads, read back from a `link_to_thread` result, or null for anything else. */
-export function readLinkResult(text: unknown): LinkResult | null {
-  const result = parsedObject(text);
-  if (!result || !Array.isArray(result.threads)) return null;
-  const threads = result.threads.filter(
-    (thread): thread is LinkedThread =>
-      typeof thread === "object" &&
-      thread !== null &&
-      typeof (thread as LinkedThread).taskId === "string" &&
-      typeof (thread as LinkedThread).channelId === "string" &&
-      typeof (thread as LinkedThread).title === "string",
-  );
-  return { threads };
-}
-
 /** Where a task stands, by its status, in plain words for the model to pass on. */
 export function taskStands(status: string): string {
   if (status === "ready_for_review" || status === "resolved")
@@ -203,11 +185,6 @@ export function taskStands(status: string): string {
   if (status === "needs_input") return "waiting for the person in its thread";
   if (status === "failed") return "could not finish";
   return "still working";
-}
-
-/** The path a task thread opens at in the app. */
-export function threadPath(channelId: string): string {
-  return `/channel/${channelId}`;
 }
 
 /**

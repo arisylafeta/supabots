@@ -51,12 +51,6 @@ import type {
 
 export type BotGrantPolicy = "auto" | "ask";
 
-export interface DriverModelOption {
-  id: string;
-  label: string;
-  efforts?: string[];
-}
-
 export interface DriverProbeResult {
   ok: boolean;
   status: "online" | "needs_auth" | "pending_pairing" | "offline" | "error";
@@ -224,49 +218,6 @@ export interface BackgroundAgentSession {
   startedAt: string;
   updatedAt: string;
   closedAt: string | null;
-}
-
-export interface BackgroundAgentTimelineMessage {
-  id: string;
-  sessionId: string;
-  runId: string | null;
-  seq: number;
-  direction: "bot_to_agent" | "agent_to_bot" | "human_to_agent" | "system";
-  kind: string;
-  contentText: string;
-  payload?: Record<string, unknown>;
-  createdAt: string;
-}
-
-export interface BackgroundAgentRun {
-  id: string;
-  sessionId: string;
-  backgroundAgentId: string;
-  runNumber: number;
-  externalRunId: string | null;
-  watchCursor: string | null;
-  status: RunStatus;
-  modelUsed: string | null;
-  inputTokens: number;
-  outputTokens: number;
-  cachedTokens: number;
-  reasoningTokens: number;
-  costUsdMicros: number;
-  budgetLimitUsdMicros: number | null;
-  resultSummary: string | null;
-  error: string | null;
-  startedAt: string | null;
-  heartbeatAt: string | null;
-  finishedAt: string | null;
-  timeoutAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface BackgroundAgentSessionDetail {
-  session: BackgroundAgentSession;
-  runs?: BackgroundAgentRun[];
-  messages: BackgroundAgentTimelineMessage[];
 }
 
 export interface CreateBackgroundAgentInput {

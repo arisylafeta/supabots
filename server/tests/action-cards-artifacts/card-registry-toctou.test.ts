@@ -127,6 +127,7 @@ describe("1-file *.card.ts registry & shared/action-card.ts barrel parity", () =
     ).toBe(false);
 
     const mergeSpec = getActionCardSpec("merge");
+    if (mergeSpec.kind !== "merge") throw new Error("expected merge spec");
     const validMerge = mergeSpec.payloadSchema.parse({
       headline: "Merge PR #42",
       preview: {
@@ -188,7 +189,11 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       botId: "bot_1",
       sourceKind: "tool",
       kind: "approval",
+      status: "needs_you",
+      stopReason: "decision",
       headline: "Deploy staging build",
+      summary: "",
+      rows: [],
       ctaLabel: "Slide to run",
       preview: {
         type: "command",
@@ -318,7 +323,12 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       sourceKind: "background_agent",
       sourceRef: "bg-perm:sess_1:perm_1",
       kind: "approval",
+      status: "needs_you",
+      stopReason: "decision",
       headline: "Approve background command",
+      summary: "",
+      rows: [],
+      ctaLabel: "Approve",
       preview: {
         type: "command",
         command: "git push",
@@ -339,7 +349,12 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       sourceKind: "approval",
       sourceRef: "apr_1",
       kind: "draft",
+      status: "needs_you",
+      stopReason: "decision",
       headline: "Approve outbound email",
+      summary: "",
+      rows: [],
+      ctaLabel: "Approve",
     });
     const aprOk = await app.request(
       `/api/action-cards/${aprCard.id}/resolve`,
@@ -361,7 +376,12 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       sourceKind: "approval",
       sourceRef: "apr_2",
       kind: "draft",
+      status: "needs_you",
+      stopReason: "decision",
       headline: "External approval",
+      summary: "",
+      rows: [],
+      ctaLabel: "Approve",
     });
     wiring.syncApprovalSettled({
       ownerUserId: "user_1",
@@ -376,7 +396,12 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       sourceKind: "trigger",
       sourceRef: "computer-control:req_9",
       kind: "browser_control",
+      status: "needs_you",
+      stopReason: "decision",
       headline: "Sign in on GitHub",
+      summary: "",
+      rows: [],
+      ctaLabel: "Take over",
       preview: {
         type: "browser_control",
         mode: "sign_in",
@@ -407,7 +432,12 @@ describe("SHA-256 TOCTOU actionDigest enforcement on approval-gate cards", () =>
       botId: "bot_1",
       sourceKind: "tool",
       kind: "briefing",
+      status: "ready",
+      stopReason: "review",
       headline: "Weekly summary ready",
+      summary: "",
+      rows: [],
+      ctaLabel: "Acknowledge",
     });
     expect(card.actionDigest).toBeUndefined();
     const check = await verifyCardActionDigest(card, undefined, {
@@ -467,7 +497,12 @@ describe("ResolutionHandler registry & extensible wiring dispatch", () => {
       sourceKind: "tool",
       sourceRef: "deploy:prod-1",
       kind: "briefing",
+      status: "ready",
+      stopReason: "review",
       headline: "Custom deploy notification",
+      summary: "",
+      rows: [],
+      ctaLabel: "Acknowledge",
     });
 
     const result = await wiring.onResolve({

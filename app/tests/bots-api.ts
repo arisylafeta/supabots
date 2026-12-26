@@ -14,7 +14,7 @@ import type {
   BotLifecycle,
   BotResetCounts,
   TeamBot,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file

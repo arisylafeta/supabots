@@ -1,61 +1,14 @@
-import { getProviderEntry } from "@openbot/shared/provider-registry";
-import { Hono, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import {
   type CredentialAdminService,
   type CredentialInput,
   CredentialRefusedError,
+  parseCredentialInput,
 } from "../credentials";
 import type { ModelCatalogueReader } from "../model-catalogue";
 import type { PackageStatusReader } from "../tenant-package";
 import { defineRouteModule, type RouteModule } from "../transport/factory";
-
-function credentialInput(
-  value: unknown,
-  actorUserId: string,
-  modelKey?: { provider: string; keyId: string },
-): CredentialInput | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const given = value as Record<string, unknown>;
-  const providerName =
-    typeof given.provider === "string" ? given.provider.trim() : "";
-  const defaultModelKeyId =
-    given.kind === "model" && given.keyId === undefined && providerName
-      ? modelKey && modelKey.provider === providerName
-        ? modelKey.keyId
-        : (getProviderEntry(providerName)?.vaultKeyId ??
-          `${providerName}-api-key`)
-      : undefined;
-  const body =
-    defaultModelKeyId !== undefined
-      ? { ...given, keyId: defaultModelKeyId }
-      : given;
-  if (
-    (body.kind !== "model" &&
-      body.kind !== "connector" &&
-      body.kind !== "mcp") ||
-    typeof body.provider !== "string" ||
-    !body.provider.trim() ||
-    typeof body.keyId !== "string" ||
-    !body.keyId.trim() ||
-    typeof body.plaintext !== "string" ||
-    !body.plaintext ||
-    !body.metadata ||
-    typeof body.metadata !== "object" ||
-    Array.isArray(body.metadata) ||
-    Object.getPrototypeOf(body.metadata) !== Object.prototype
-  ) {
-    return null;
-  }
-  return {
-    kind: body.kind,
-    provider: body.provider.trim(),
-    keyId: body.keyId.trim(),
-    metadata: body.metadata as Record<string, unknown>,
-    plaintext: body.plaintext,
-    actorUserId,
-  };
-}
 
 function vaultSecretInput(
   value: unknown,
@@ -70,13 +23,11 @@ function vaultSecretInput(
     keyName.length > 128 ||
     /[\s\p{C}]/u.test(keyName) ||
     !secretValue
-  ) {
+  )
     return null;
-  }
   const rawProvider =
     typeof body.provider === "string" ? body.provider.trim() : "";
   if (rawProvider.length > 128) return null;
-  const provider = rawProvider || "custom";
   const label =
     typeof body.label === "string" && body.label.trim()
       ? body.label.trim().slice(0, 200)
@@ -87,7 +38,7 @@ function vaultSecretInput(
       : undefined;
   return {
     kind: "connector",
-    provider,
+    provider: rawProvider || "custom",
     keyId: keyName,
     metadata: {
       source: "vault_request_secret",
@@ -105,127 +56,122 @@ export function createAdminCredentialRoutes(deps: {
   packageStatusReader?: PackageStatusReader;
   models?: ModelCatalogueReader;
 }): RouteModule[] {
-  const { requireUser, credentialService, packageStatusReader, models } = deps;
+  const {
+    requireUser,
+    credentialService: svc,
+    packageStatusReader,
+    models,
+  } = deps;
   const creds = new Hono<{ Variables: AppVariables }>();
 
-  creds.get("/credentials", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!credentialService) {
-      return context.json(
-        { error: "Credential storage is not configured." },
-        503,
-      );
-    }
-    return context.json({
-      credentials: await credentialService.list(),
-      modelKey: credentialService.modelKey,
-    });
-  });
+  const withCreds =
+    (
+      fn: (
+        c: Context<{ Variables: AppVariables }>,
+        s: CredentialAdminService,
+      ) => Promise<Response>,
+    ) =>
+    async (c: Context<{ Variables: AppVariables }>) => {
+      const denied = requireAdmin(c);
+      if (denied) return denied;
+      if (!svc)
+        return c.json({ error: "Credential storage is not configured." }, 503);
+      try {
+        return await fn(c, svc);
+      } catch (error) {
+        if (error instanceof CredentialRefusedError)
+          return c.json({ error: error.message }, error.status);
+        throw error;
+      }
+    };
 
-  creds.post("/credentials", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!credentialService) {
-      return context.json(
-        { error: "Credential storage is not configured." },
-        503,
-      );
-    }
-    const body = await context.req.json().catch(() => null);
-    const input = credentialInput(
-      body,
-      context.var.actor.id,
-      credentialService.modelKey,
-    );
-    if (!input) {
-      return context.json({ error: "Credential input is invalid." }, 400);
-    }
-    const credential = await credentialService.create(input);
-    if (input.kind === "model") void models?.refresh();
-    return context.json({ credential }, 201);
-  });
+  creds.get(
+    "/credentials",
+    requireUser,
+    withCreds(async (c, s) =>
+      c.json({ credentials: await s.list(), modelKey: s.modelKey }),
+    ),
+  );
 
-  creds.post("/credentials/:credentialId/rotate", requireUser, async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    if (!credentialService) {
-      return c.json({ error: "Credential storage is not configured." }, 503);
-    }
-    const body = await c.req.json().catch(() => null);
-    const input = credentialInput(body, c.var.actor.id);
-    if (!input) return c.json({ error: "Credential input is invalid." }, 400);
-    try {
-      const credential = await credentialService.rotate({
+  creds.post(
+    "/credentials",
+    requireUser,
+    withCreds(async (c, s) => {
+      const input = parseCredentialInput(
+        await c.req.json().catch(() => null),
+        c.var.actor.id,
+        { secretField: "plaintext", modelKey: s.modelKey },
+      );
+      if (!input) return c.json({ error: "Credential input is invalid." }, 400);
+      const credential = await s.create(input);
+      if (input.kind === "model") void models?.refresh();
+      return c.json({ credential }, 201);
+    }),
+  );
+
+  creds.post(
+    "/credentials/:credentialId/rotate",
+    requireUser,
+    withCreds(async (c, s) => {
+      const input = parseCredentialInput(
+        await c.req.json().catch(() => null),
+        c.var.actor.id,
+        { secretField: "plaintext" },
+      );
+      if (!input) return c.json({ error: "Credential input is invalid." }, 400);
+      const credential = await s.rotate({
         ...input,
-        previousCredentialId: c.req.param("credentialId"),
+        previousCredentialId: c.req.param("credentialId") ?? "",
       });
       if (input.kind === "model") void models?.refresh();
       return c.json({ credential });
-    } catch (error) {
-      if (error instanceof CredentialRefusedError) {
-        return c.json({ error: error.message }, error.status);
-      }
-      throw error;
-    }
-  });
+    }),
+  );
 
-  creds.post("/credentials/:credentialId/revoke", requireUser, async (c) => {
-    const denied = requireAdmin(c);
-    if (denied) return denied;
-    if (!credentialService) {
-      return c.json({ error: "Credential storage is not configured." }, 503);
-    }
-    try {
-      const credential = await credentialService.revoke(
-        c.req.param("credentialId"),
+  creds.post(
+    "/credentials/:credentialId/revoke",
+    requireUser,
+    withCreds(async (c, s) => {
+      const credential = await s.revoke(
+        c.req.param("credentialId") ?? "",
         c.var.actor.id,
       );
       void models?.refresh();
       return c.json({ credential });
-    } catch (error) {
-      if (error instanceof CredentialRefusedError) {
-        return c.json({ error: error.message }, error.status);
-      }
-      throw error;
-    }
-  });
+    }),
+  );
 
-  creds.get("/package", requireUser, async (context) => {
-    const denied = requireAdmin(context);
+  creds.get("/package", requireUser, async (c) => {
+    const denied = requireAdmin(c);
     if (denied) return denied;
-    if (!packageStatusReader) {
-      return context.json({ error: "Tenant package is not configured." }, 503);
-    }
-    return context.json({ package: await packageStatusReader.active() });
+    if (!packageStatusReader)
+      return c.json({ error: "Tenant package is not configured." }, 503);
+    return c.json({ package: await packageStatusReader.active() });
   });
 
   const vault = new Hono<{ Variables: AppVariables }>();
-  vault.post("/secrets", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!credentialService) {
-      return context.json(
-        { error: "Credential storage is not configured." },
-        503,
+  vault.post(
+    "/secrets",
+    requireUser,
+    withCreds(async (c, s) => {
+      const input = vaultSecretInput(
+        await c.req.json().catch(() => null),
+        c.var.actor.id,
       );
-    }
-    const body = await context.req.json().catch(() => null);
-    const input = vaultSecretInput(body, context.var.actor.id);
-    if (!input) {
-      return context.json({ error: "Vault secret input is invalid." }, 400);
-    }
-    const saved = await credentialService.create(input);
-    return context.json(
-      {
-        id: saved.id,
-        credentialId: saved.id,
-        keyName: saved.keyId,
-        provider: saved.provider,
-      },
-      201,
-    );
-  });
+      if (!input)
+        return c.json({ error: "Vault secret input is invalid." }, 400);
+      const saved = await s.create(input);
+      return c.json(
+        {
+          id: saved.id,
+          credentialId: saved.id,
+          keyName: saved.keyId,
+          provider: saved.provider,
+        },
+        201,
+      );
+    }),
+  );
 
   return [
     defineRouteModule({

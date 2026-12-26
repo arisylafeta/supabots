@@ -111,24 +111,24 @@ describe("BotOS architectural guardrails", () => {
       forbiddenImport: RegExp;
     }> = [
       {
-        name: "server/src/v2 must not import Drizzle or raw DB clients directly",
-        dir: "server/src/v2",
-        forbiddenImport: /from\s+["'](?:\.\.\/db(?:\/|$)|drizzle-orm(?:\/|$))/,
+        name: "server/src/transport must not import Drizzle or raw DB clients directly",
+        dir: "server/src/transport",
+        forbiddenImport: /from\s+["'](?:\.\.\/(?:\.\.\/)?db(?:\/|$)|drizzle-orm(?:\/|$))/,
       },
       {
-        name: "server/src/runtime must not import upward from v2, channels, voice, or delivery",
+        name: "server/src/runtime must not import upward from transport, channels, voice, or delivery",
         dir: "server/src/runtime",
-        forbiddenImport: /from\s+["']\.\.\/(?:v2|channels|voice|delivery)\//,
+        forbiddenImport: /from\s+["']\.\.\/(?:transport|v2|channels|voice|delivery)\//,
       },
       {
-        name: "server/src/voice must not import from v2 or delivery",
+        name: "server/src/voice must not import from transport or delivery",
         dir: "server/src/voice",
-        forbiddenImport: /from\s+["']\.\.\/(?:v2|delivery)\//,
+        forbiddenImport: /from\s+["']\.\.\/(?:transport|v2|delivery)\//,
       },
       {
-        name: "server/src/delivery must not import from v2 or voice",
+        name: "server/src/delivery must not import from transport or voice",
         dir: "server/src/delivery",
-        forbiddenImport: /from\s+["']\.\.\/(?:v2|voice)\//,
+        forbiddenImport: /from\s+["']\.\.\/(?:transport|v2|voice)\//,
       },
     ];
 

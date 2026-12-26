@@ -17,24 +17,6 @@ export type BotLine = { agentId: string; at: string; text: string };
 
 const listeners = new Map<string, Set<(line: BotLine) => void>>();
 
-/** Hear a Bot's lines in this conversation when the list holds no row for it. */
-export function onBotSaidOffTheList(
-  channelId: string,
-  listener: (line: BotLine) => void,
-): () => void {
-  let forChannel = listeners.get(channelId);
-  if (!forChannel) {
-    forChannel = new Set();
-    listeners.set(channelId, forChannel);
-  }
-  const heard = forChannel;
-  heard.add(listener);
-  return () => {
-    heard.delete(listener);
-    if (heard.size === 0) listeners.delete(channelId);
-  };
-}
-
 /** A Bot said this in a conversation the list holds no row for. */
 export function botSaidOffTheList(channelId: string, line: BotLine): void {
   for (const listener of [...(listeners.get(channelId) ?? [])]) listener(line);

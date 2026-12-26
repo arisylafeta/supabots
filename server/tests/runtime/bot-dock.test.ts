@@ -10,6 +10,7 @@ import {
 import { readToolName } from "@openbot/shared/tool-name";
 import { Hono } from "hono";
 import type { AppVariables } from "../../src/app";
+import { createArtifactEventHub } from "../../src/artifacts";
 import { createArtifactRoutes } from "../../src/artifacts/routes";
 import type { ArtifactStore } from "../../src/artifacts/store";
 import {
@@ -289,7 +290,7 @@ describe("bot dock REST routes (/api/bots/:botId/dock & /goal)", () => {
             id: userId,
             name: "Test User",
             email: "test@example.com",
-            roles: ["member"],
+            role: "user",
           });
           await next();
         },
@@ -440,13 +441,14 @@ describe("BotGoalController & strict judge parsing (M1, M2, M3, M5)", () => {
     const prompt = buildGoalJudgePrompt(
       {
         id: "g1",
+        botId: "bot-1",
         title: "Ship release",
         status: "active",
         turns_used: 1,
         max_turns: 5,
-        last_verdict: null,
+        last_verdict: undefined,
         last_reason: "",
-        paused_reason: null,
+        paused_reason: undefined,
         contract: {
           outcome: "Release shipped",
           verification: "Tests green",
@@ -455,8 +457,10 @@ describe("BotGoalController & strict judge parsing (M1, M2, M3, M5)", () => {
           stop_when: "CI green",
         },
         subgoals: ["Check changelog"],
-        gate: null,
+        gates: [],
         wait_barrier: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
       },
       `${longHead}\n${tailMarker}`,
     );
@@ -697,7 +701,7 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
       userId: "user-1",
       orgId: "default",
       botId: "bot-1",
-      goal: { title: "Complete audit", max_turns: 5 },
+      goal: { title: "Complete audit", maxTurns: 5 },
     });
 
     const streamBus = new InMemoryRunHub();
@@ -708,7 +712,17 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
     let runSeq = 0;
 
     const fakeStore = {
-      startRun: async ({ threadId, agentId, actorUserId, workerId }) => {
+      startRun: async ({
+        threadId,
+        agentId,
+        actorUserId,
+        workerId,
+      }: {
+        threadId: string;
+        agentId: string;
+        actorUserId?: string | null;
+        workerId: string;
+      }) => {
         runSeq += 1;
         return {
           id: `run-${runSeq}`,
@@ -767,7 +781,7 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
       onGoalUpdated: (u, b, g) => publishGoalFn(u, b, g),
     });
 
-    let resolveTurn: (() => void) | null = null;
+    let resolveTurn: () => void = () => {};
     const service = createGoalContinuationService({
       chatStore: fakeStore,
       streamBus,
@@ -877,7 +891,7 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
       userId: "user-1",
       orgId: "default",
       botId: "bot-1",
-      goal: { title: "Audit safely", max_turns: 5 },
+      goal: { title: "Audit safely", maxTurns: 5 },
     });
 
     const streamBus = new InMemoryRunHub();
@@ -886,7 +900,7 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
     const finishedRuns: Array<{ id: string; status: string }> = [];
     let judgeCalls = 0;
     let runSeq = 0;
-    let pauseAppend: (() => void) | null = null;
+    let pauseAppend: () => void = () => {};
     let appendEntered: (() => void) | null = null;
     const appendEnteredPromise = new Promise<void>((resolve) => {
       appendEntered = resolve;
@@ -914,7 +928,17 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
           agentIds: ["bot-1"],
         };
       },
-      startRun: async ({ threadId, agentId, actorUserId, workerId }) => {
+      startRun: async ({
+        threadId,
+        agentId,
+        actorUserId,
+        workerId,
+      }: {
+        threadId: string;
+        agentId: string;
+        actorUserId?: string | null;
+        workerId: string;
+      }) => {
         runSeq += 1;
         return {
           id: `run-${runSeq}`,
@@ -1107,7 +1131,7 @@ describe("goal continuation service & BYO dock event gating (B2, B3, M1-M4)", ()
             id: "user-1",
             email: "u@example.com",
             name: "User",
-            roles: ["member"],
+            role: "user",
           });
           await next();
         },
@@ -1317,7 +1341,7 @@ describe("start_bot_goal Pi tool & Goal Crafting (smart goal crafting)", () => {
       id: "user-1",
       email: "u@example.com",
       name: "User",
-      roles: ["member"],
+      role: "user" as const,
     };
 
     // Routine turn: must NOT request goalToolForActor
@@ -1405,11 +1429,12 @@ describe("per-user goal judge identity & artifact browser redirect", () => {
             id: "user-1",
             email: "u@example.com",
             name: "User",
-            roles: ["member"],
+            role: "user",
           });
           await next();
         },
         store: fakeArtifactStore,
+        events: createArtifactEventHub(),
         resolveOrganizationId: () => "default",
         frameSigningSecret: "test-secret",
       }),
@@ -1476,7 +1501,7 @@ describe("per-user goal judge identity & artifact browser redirect", () => {
             id: "user-1",
             email: "u@example.com",
             name: "User",
-            roles: ["member"],
+            role: "user",
           });
           await next();
         },

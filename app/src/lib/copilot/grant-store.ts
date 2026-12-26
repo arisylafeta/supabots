@@ -110,5 +110,3 @@ export function createGrantStore() {
     },
   };
 }
-
-export type GrantStore = ReturnType<typeof createGrantStore>;

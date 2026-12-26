@@ -125,20 +125,25 @@ export function encryptSsoConfig<Options, Adapter extends AdapterLike>(
   return (options) => wrapAdapter(createAdapter(options), encryptionKey);
 }
 
+function callMethod(
+  target: object,
+  method: string,
+  data: Rowish,
+): Promise<unknown> {
+  const fn = Reflect.get(target, method);
+  return typeof fn === "function"
+    ? Promise.resolve(Reflect.apply(fn, target, [data]))
+    : Promise.resolve(undefined);
+}
+
 function wrapAdapter<T extends AdapterLike>(
   adapter: T,
   encryptionKey: string,
 ): T {
-  // One cast, here, rather than at every call below. Better Auth's adapter type is generic over its
-  // whole options object and describes each method with a model-specific payload; this file only
-  // ever reads `model` and one nested object off it.
-  const inner = adapter as unknown as RowishAdapter;
-  const wrapped = {
-    ...adapter,
-
+  const overrides: Partial<RowishAdapter> = {
     create: async (data: Rowish) => {
-      if (!isSsoModel(data)) return inner.create?.(data);
-      const result = await inner.create?.({
+      if (!isSsoModel(data)) return callMethod(adapter, "create", data);
+      const result = await callMethod(adapter, "create", {
         ...data,
         data: await encryptFields(encryptionKey, data.data as Rowish),
       });
@@ -148,8 +153,8 @@ function wrapAdapter<T extends AdapterLike>(
     },
 
     update: async (data: Rowish) => {
-      if (!isSsoModel(data)) return inner.update?.(data);
-      const result = await inner.update?.({
+      if (!isSsoModel(data)) return callMethod(adapter, "update", data);
+      const result = await callMethod(adapter, "update", {
         ...data,
         update: await encryptFields(encryptionKey, data.update as Rowish),
       });
@@ -157,13 +162,13 @@ function wrapAdapter<T extends AdapterLike>(
     },
 
     findOne: async (data: Rowish) => {
-      const result = await inner.findOne?.(data);
+      const result = await callMethod(adapter, "findOne", data);
       if (!isSsoModel(data)) return result;
       return decryptFields(encryptionKey, result);
     },
 
     findMany: async (data: Rowish) => {
-      const result = await inner.findMany?.(data);
+      const result = await callMethod(adapter, "findMany", data);
       if (!isSsoModel(data) || !Array.isArray(result)) return result;
       return Promise.all(
         result.map((row) => decryptFields(encryptionKey, row)),
@@ -171,15 +176,22 @@ function wrapAdapter<T extends AdapterLike>(
     },
   };
 
-  if (inner.updateMany) {
-    (wrapped as unknown as RowishAdapter).updateMany = async (data: Rowish) => {
-      if (!isSsoModel(data)) return inner.updateMany?.(data);
-      return inner.updateMany?.({
+  if (typeof Reflect.get(adapter, "updateMany") === "function") {
+    overrides.updateMany = async (data: Rowish) => {
+      if (!isSsoModel(data)) return callMethod(adapter, "updateMany", data);
+      return callMethod(adapter, "updateMany", {
         ...data,
         update: await encryptFields(encryptionKey, data.update as Rowish),
       });
     };
   }
 
-  return wrapped as unknown as T;
+  return new Proxy(adapter, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && prop in overrides) {
+        return overrides[prop as keyof RowishAdapter];
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
 }

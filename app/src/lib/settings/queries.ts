@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getStandingInstructions } from "@/lib/api/generated/people/people";
+import { getStandingInstructions } from "@/lib/api/domains/people";
 import { organizationId } from "@/lib/api/request";
 
 /**

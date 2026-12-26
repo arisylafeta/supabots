@@ -32,8 +32,9 @@ function fakeAdapter() {
       stored.push(data.update as Record<string, unknown>);
       return data.update;
     },
-    findOne: async () => nextRead,
-    findMany: async () => (nextRead ? [nextRead] : []),
+    findOne: async (_query?: Record<string, unknown>) => nextRead,
+    findMany: async (_query?: Record<string, unknown>) =>
+      nextRead ? [nextRead] : [],
   };
 
   return {

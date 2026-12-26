@@ -740,8 +740,12 @@ describe("agent lifecycle routes", () => {
       },
     });
     const app = appFor(store);
-    app.onError((error, context) =>
-      context.json({ sentinel: error.message }, 599),
+    app.onError(
+      (error) =>
+        new Response(JSON.stringify({ sentinel: error.message }), {
+          status: 599,
+          headers: { "content-type": "application/json" },
+        }),
     );
 
     const response = await app.request(
@@ -863,7 +867,12 @@ describe("which Bots a Bot may hand work to", () => {
     const body = (await json(
       await app.request("/general-assistant/handoff"),
     )) as {
-      handoff: { enabled: boolean; canGrant: boolean; reachable: string[] };
+      handoff: {
+        enabled: boolean;
+        canGrant: boolean;
+        reachable: string[];
+        grantable?: boolean;
+      };
     };
 
     expect(body.handoff).toEqual({

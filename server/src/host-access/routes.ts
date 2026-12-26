@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { sameToken } from "../agents/callback-token";
 import type { BotAccessCheck } from "../agents/profile-policy";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import { type AuditStore, recordAuditEvent } from "../audit/sink";
 import type { AppVariables } from "../auth/guards";
 import { type HostAccessBroker, HostAccessRefusedError } from "./broker";
 import {
@@ -58,6 +58,99 @@ async function audit(
   });
 }
 
+const fail = <S extends 400 | 404 | 409 | 500>(status: S, error: string) => ({
+  ok: false as const,
+  status,
+  error,
+});
+
+export function createHostAccessOps(options: {
+  broker: HostAccessBroker;
+  desktopToken?: string;
+  canUseBot: BotAccessCheck;
+  auditStore?: AuditStore;
+  botName?: (
+    botId: string,
+    actor: AppVariables["actor"],
+  ) => Promise<string | null>;
+}) {
+  const { broker, canUseBot, auditStore } = options;
+  return {
+    status: (userId: string): HostAccessRouteStatus => ({
+      ...broker.statusFor(userId),
+      desktop: !!options.desktopToken,
+    }),
+    async grant(
+      actor: AppVariables["actor"],
+      body: Record<string, unknown> | null,
+    ) {
+      const botId = typeof body?.botId === "string" ? body.botId.trim() : "";
+      if (!botId) return fail(400, "botId is required.");
+      if (!(await canUseBot(actor, botId)))
+        return fail(404, "That Bot is not available to you.");
+      if (!options.desktopToken) return fail(409, NO_DESKTOP_HOST);
+      if (!broker.statusFor(actor.id).connected)
+        return fail(409, DESKTOP_HOST_OFFLINE);
+      try {
+        const grant = await broker.requestFolderGrant({
+          botId,
+          botName: (await options.botName?.(botId, actor)) ?? botId,
+          actorId: actor.id,
+        });
+        await audit(auditStore, {
+          actorUserId: actor.id,
+          targetId: grant.id,
+          change: "host_folder_granted",
+          bot: botId,
+          folder: grant.displayName,
+        });
+        return { ok: true as const, grant };
+      } catch (error) {
+        return fail(
+          error instanceof HostAccessRefusedError ? 409 : 500,
+          error instanceof Error
+            ? error.message
+            : "The folder was not granted.",
+        );
+      }
+    },
+    async revoke(actor: AppVariables["actor"], id: string) {
+      if (!id.trim()) return fail(400, "A grant id is required.");
+      try {
+        const grant = broker.revokeGrant(id, actor.id);
+        await audit(auditStore, {
+          actorUserId: actor.id,
+          targetId: id,
+          change: "host_folder_revoked",
+          bot: grant.botId,
+          folder: grant.displayName,
+        });
+        return { ok: true as const };
+      } catch (error) {
+        return fail(
+          404,
+          error instanceof Error
+            ? error.message
+            : "The folder grant could not be revoked.",
+        );
+      }
+    },
+    async stop(actor: AppVariables["actor"]) {
+      const open = broker
+        .statusFor(actor.id)
+        .grants.filter((grant) => !grant.revoked);
+      broker.stop(actor.id);
+      const bots = new Set(open.map((grant) => grant.botId));
+      await audit(auditStore, {
+        actorUserId: actor.id,
+        change: "host_access_stopped",
+        ...(bots.size === 1 ? { bot: [...bots][0] } : {}),
+        folders: open.map((grant) => grant.displayName),
+      });
+    },
+  };
+}
+
 export function createHostAccessRoutes(options: {
   broker: HostAccessBroker;
   desktopToken?: string;
@@ -70,7 +163,8 @@ export function createHostAccessRoutes(options: {
   ) => Promise<string | null>;
 }) {
   const routes = new Hono<{ Variables: AppVariables }>();
-  const { broker, requireUser, canUseBot, auditStore } = options;
+  const { broker, requireUser } = options;
+  const ops = createHostAccessOps(options);
 
   const requireDesktop: MiddlewareHandler = async (context, next) => {
     const token = options.desktopToken;
@@ -88,13 +182,14 @@ export function createHostAccessRoutes(options: {
     await next();
   };
 
-  routes.get("/desktop/next", requireDesktop, (context) => {
-    const next = broker.nextDesktopOperation();
-    return context.json(
-      next ?? { operations: [], leaseMs: HOST_ACCESS_DESKTOP_LEASE_MS },
-    );
-  });
-
+  routes.get("/desktop/next", requireDesktop, (context) =>
+    context.json(
+      broker.nextDesktopOperation() ?? {
+        operations: [],
+        leaseMs: HOST_ACCESS_DESKTOP_LEASE_MS,
+      },
+    ),
+  );
   routes.post("/desktop/result", requireDesktop, async (context) => {
     const parsed = asHostAccessDesktopResult(
       await context.req.json().catch(() => null),
@@ -107,101 +202,29 @@ export function createHostAccessRoutes(options: {
     broker.resolveDesktopOperation(parsed);
     return context.json({ ok: true });
   });
-
   routes.get("/", requireUser, (context) =>
-    context.json({
-      ...broker.statusFor(context.var.actor.id),
-      desktop: !!options.desktopToken,
-    } satisfies HostAccessRouteStatus),
+    context.json(ops.status(context.var.actor.id)),
   );
-
   routes.post("/grants", requireUser, async (context) => {
-    const body = (await context.req.json().catch(() => null)) as {
-      botId?: unknown;
-    } | null;
-    // Whitespace-only is truthy and would pass to `canUseBot` (404) and the broker naming
-    // nothing. Trimmed non-empty here, so malformed reads as malformed.
-    const botId = typeof body?.botId === "string" ? body.botId.trim() : "";
-    if (!botId) {
-      return context.json({ error: "botId is required." }, 400);
-    }
-    const actor = context.var.actor;
-    if (!(await canUseBot(actor, botId))) {
-      return context.json({ error: "That Bot is not available to you." }, 404);
-    }
-    if (!options.desktopToken)
-      return context.json({ error: NO_DESKTOP_HOST }, 409);
-    if (!broker.statusFor(actor.id).connected)
-      return context.json({ error: DESKTOP_HOST_OFFLINE }, 409);
-    try {
-      const grant = await broker.requestFolderGrant({
-        botId,
-        botName: (await options.botName?.(botId, actor)) ?? botId,
-        actorId: actor.id,
-      });
-      await audit(auditStore, {
-        actorUserId: actor.id,
-        targetId: grant.id,
-        change: "host_folder_granted",
-        bot: botId,
-        folder: grant.displayName,
-      });
-      return context.json({ grant });
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "The folder was not granted.";
-      return context.json(
-        { error: message },
-        error instanceof HostAccessRefusedError ? 409 : 500,
-      );
-    }
+    const res = await ops.grant(
+      context.var.actor,
+      (await context.req.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null,
+    );
+    return res.ok
+      ? context.json({ grant: res.grant })
+      : context.json({ error: res.error }, res.status);
   });
-
   routes.delete("/grants/:id", requireUser, async (context) => {
-    const actor = context.var.actor;
-    // The catch below maps every error to 404, so a malformed id would read as "not found"
-    // instead of malformed. Checked here, before the broker or audit row.
-    const id = context.req.param("id");
-    if (!id.trim()) {
-      return context.json({ error: "A grant id is required." }, 400);
-    }
-    try {
-      const grant = broker.revokeGrant(id, actor.id);
-      await audit(auditStore, {
-        actorUserId: actor.id,
-        targetId: id,
-        change: "host_folder_revoked",
-        bot: grant.botId,
-        folder: grant.displayName,
-      });
-      return context.json({ ok: true });
-    } catch (error) {
-      return context.json(
-        {
-          error:
-            error instanceof Error
-              ? error.message
-              : "The folder grant could not be revoked.",
-        },
-        404,
-      );
-    }
+    const res = await ops.revoke(context.var.actor, context.req.param("id"));
+    return res.ok
+      ? context.json({ ok: true })
+      : context.json({ error: res.error }, res.status);
   });
-
   routes.post("/stop", requireUser, async (context) => {
-    const actor = context.var.actor;
-    // The folders this ends, read before the broker marks them ended.
-    const open = broker
-      .statusFor(actor.id)
-      .grants.filter((grant) => !grant.revoked);
-    broker.stop(actor.id);
-    const bots = new Set(open.map((grant) => grant.botId));
-    await audit(auditStore, {
-      actorUserId: actor.id,
-      change: "host_access_stopped",
-      ...(bots.size === 1 ? { bot: [...bots][0] } : {}),
-      folders: open.map((grant) => grant.displayName),
-    });
+    await ops.stop(context.var.actor);
     return context.json({ ok: true });
   });
 

@@ -349,7 +349,7 @@ describe("naming a claimed conversation", () => {
     expect([...left.written, ...right.written]).toEqual([channel.id]);
     expect(left.considered + right.considered).toBe(1);
     const written = (await summaryOf(channel.id))?.summary;
-    expect(["Left title", "Right title"]).toContain(written);
+    expect(["Left title", "Right title"]).toContain(written ?? "");
   });
 
   test("never overwrites a name the conversation already has", async () => {

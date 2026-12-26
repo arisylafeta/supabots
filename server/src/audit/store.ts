@@ -1,5 +1,5 @@
 import { currentApprovalContext } from "@openbot/toolkit/turn";
-import type { Database } from "../db/client";
+import type { DatabaseExecutor } from "../db/client";
 import { auditEvents } from "../db/schema";
 import type { AuditInitiator, AuditTap } from "./events";
 import { redactAuditPayload } from "./redact";
@@ -28,7 +28,7 @@ export function addAuditTap(tap: AuditTap): () => void {
   return () => auditTaps.delete(tap);
 }
 
-export function createAuditStore(database: Database): AuditStore {
+export function createAuditStore(database: DatabaseExecutor): AuditStore {
   return {
     insert: async ({ initiator, ...event }) => {
       const row = {

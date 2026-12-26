@@ -29,12 +29,27 @@
   "overrides": [
     {
       "includes": [
-        "app/src/lib/api/generated/**",
         "mobile/src/api/generated/**",
         "extension/src/shared/generated/**"
       ],
       "linter": {
         "enabled": false
+      }
+    },
+    {
+      "includes": [
+        "server/src/**",
+        "shared/**",
+        "toolkit/src/**",
+        "cli/src/**",
+        "app/src/lib/**"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noImportCycles": "error"
+          }
+        }
       }
     },
     {
@@ -113,7 +128,6 @@
         "mobile/app/**",
         "mobile/src/**",
         "extension/src/**",
-        "!app/src/lib/api/generated/**",
         "!mobile/src/api/generated/**",
         "!extension/src/shared/generated/**",
         "!**/tests/**",
@@ -127,10 +141,9 @@
               "level": "error",
               "options": {
                 "deniedGlobals": {
-                  "fetch": "Reach the server through the API's generated client (app/src/lib/api/generated), never by hand. A request that must stay outside it is named, with its rule, in api/client-boundary.allow.ts.",
-                  "WebSocket": "Open the API's sockets at the address app/src/lib/socket-url.ts builds (api/asyncapi.yaml). A socket that must stay outside it is named, with its rule, in api/client-boundary.allow.ts.",
-                  "EventSource": "OpenBot streams over WebSockets (api/asyncapi.yaml), never server-sent events.",
-                  "XMLHttpRequest": "Reach the server through the API's generated client (app/src/lib/api/generated), never by hand."
+                  "fetch": "Reach the server through the typed Hono hc client boundary (app/src/lib/api/hc-client.ts & app/src/lib/api/domains), never raw fetch.",
+                  "WebSocket": "Open the API's sockets at the address app/src/lib/socket-url.ts builds.",
+                  "XMLHttpRequest": "Reach the server through the typed Hono hc client boundary (app/src/lib/api/hc-client.ts & app/src/lib/api/domains), never by hand."
                 }
               }
             }
@@ -140,6 +153,8 @@
     },
     {
       "includes": [
+        "app/src/lib/api/hc-client.ts",
+        "app/src/lib/api/hc-req.ts",
         "app/src/lib/client.ts",
         "app/src/lib/auth/client.ts",
         "app/src/lib/plugins/finish-on-return.ts",

@@ -1,27 +1,24 @@
-import { isStarterTourAgent } from "@openbot/shared/starter-tour";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import { type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditStore } from "../audit";
 import type { AppVariables } from "../auth/guards";
-import { parsePageLimit } from "../paging";
 import type { UserPreferencesStore } from "../user-preferences";
 import {
-  channelDto,
-  channelSummaryDto,
   isChannelInputObject,
   mapStoreError,
   parseActivityInput,
-  parseChannelInput,
   parseTitleInput,
 } from "./channel-input";
-import {
-  type ChannelStore,
-  MAX_CHANNEL_PAGE,
-  parseChannelSearchParams,
-} from "./channel-types";
+import type { ChannelStore } from "./channel-types";
 import type { ChannelEventHub } from "./events";
+import {
+  createChannelOp,
+  deleteChannelOp,
+  getChannelOp,
+  listChannelsOp,
+  patchChannelOp,
+} from "./ops";
 import { upgradeWebSocket } from "./socket";
-import { channelWorkDto } from "./working";
 
 export {
   MAX_CHOSEN_TITLE_GRAPHEMES,
@@ -77,39 +74,22 @@ export function createChannelRoutes(
   preferences?: Pick<UserPreferencesStore, "claimStarterTour">,
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
-
-  const recordDeleted = async (
-    context: Context<{ Variables: AppVariables }>,
-    channelId: string,
-  ): Promise<void> => {
-    if (!auditStore) return;
-    const actor = context.var.actor;
-    try {
-      await recordAuditEvent(auditStore, {
-        eventType: "channel.deleted",
-        targetType: "channel",
-        targetId: channelId,
-        actorUserId: actor.id,
-        payload: { mechanism: "soft" },
-      });
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "channel-audit-write-failed",
-          eventType: "channel.deleted",
-          channelId,
-          error: String(error),
-        }),
-      );
-    }
-  };
+  const wrap =
+    (fn: (c: Context<{ Variables: AppVariables }>) => Promise<Response>) =>
+    async (c: Context<{ Variables: AppVariables }>) => {
+      try {
+        return await fn(c);
+      } catch (error) {
+        return mapStoreError(c, error);
+      }
+    };
 
   if (events) {
     routes.get(
       "/events",
       requireUser,
-      upgradeWebSocket((context) => {
-        const { id: userId } = context.var.actor;
+      upgradeWebSocket((c) => {
+        const { id: userId } = c.var.actor;
         let detach = () => {};
         return {
           onOpen: (_event, ws) => {
@@ -122,272 +102,171 @@ export function createChannelRoutes(
     );
   }
 
-  routes.post("/", requireUser, async (context) => {
-    const parsed = parseChannelInput(
-      await context.req.json().catch(() => null),
-    );
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
+  routes.post(
+    "/",
+    requireUser,
+    wrap(async (c) => {
+      const res = await createChannelOp(
+        store,
+        c.var.actor,
+        await c.req.json().catch(() => null),
+        preferences,
+      );
+      return res.ok
+        ? c.json({ channel: res.data }, 201)
+        : c.json({ error: res.error }, 400);
+    }),
+  );
 
-    try {
-      const channel =
-        parsed.value.agentIds.length === 1
-          ? await store.direct(
-              context.var.actor,
-              parsed.value.agentIds[0] as string,
-            )
-          : await store.create(
-              context.var.actor,
-              parsed.value.agentIds,
-              undefined,
-              parsed.value.title !== undefined
-                ? { title: parsed.value.title }
-                : undefined,
-            );
-      if (
-        preferences &&
-        channel.agentIds.length === 1 &&
-        isStarterTourAgent(channel.agentIds[0] ?? "")
-      ) {
-        try {
-          await preferences.claimStarterTour(context.var.actor.id, channel.id);
-        } catch (error) {
-          console.error(
-            JSON.stringify({
-              type: "starter-tour-claim-failed",
-              channelId: channel.id,
-              error: String(error),
-            }),
-          );
-        }
+  routes.get(
+    "/",
+    requireUser,
+    wrap(async (c) => {
+      const res = await listChannelsOp(
+        store,
+        c.var.actor,
+        new URL(c.req.url).searchParams,
+        false,
+      );
+      return res.ok ? c.json(res.data) : c.json({ error: res.error }, 400);
+    }),
+  );
+
+  routes.get(
+    "/search",
+    requireUser,
+    wrap(async (c) => {
+      const res = await listChannelsOp(
+        store,
+        c.var.actor,
+        new URL(c.req.url).searchParams,
+        true,
+      );
+      return res.ok ? c.json(res.data) : c.json({ error: res.error }, 400);
+    }),
+  );
+
+  routes.post(
+    "/:channelId/activity",
+    requireUser,
+    wrap(async (c) => {
+      const parsed = parseActivityInput(await c.req.json().catch(() => null));
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
+      const id = c.req.param("channelId") ?? "";
+      if (!id.trim())
+        return c.json({ error: "A channel id is required." }, 400);
+      await store.recordActivity(c.var.actor, id, parsed.value);
+      return c.body(null, 204);
+    }),
+  );
+
+  routes.post(
+    "/:channelId/busy",
+    requireUser,
+    wrap(async (c) => {
+      const body = (await c.req.json().catch(() => null)) as {
+        busy?: unknown;
+      } | null;
+      if (typeof body?.busy !== "boolean") {
+        return c.json({ error: "busy must be true or false" }, 400);
       }
-      return context.json({ channel: channelDto(channel) }, 201);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
+      const id = c.req.param("channelId") ?? "";
+      if (!id.trim())
+        return c.json({ error: "A channel id is required." }, 400);
+      await store.signalChannelBusy(c.var.actor, id, body.busy);
+      return c.body(null, 204);
+    }),
+  );
 
-  routes.get("/", requireUser, async (context) => {
-    try {
-      const url = new URL(context.req.url);
-      const parsed = parsePageLimit(
-        url.searchParams.get("limit"),
-        MAX_CHANNEL_PAGE,
-      );
-      if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-      const page = await store.list(context.var.actor, {
-        ...(url.searchParams.get("cursor")
-          ? { cursor: url.searchParams.get("cursor") as string }
-          : {}),
-        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
-      });
-
-      const work = await store.workIn(context.var.actor, page.channels);
-      return context.json({
-        channels: page.channels.map((channel) =>
-          channelSummaryDto(channel, work.get(channel.id) ?? []),
-        ),
-        nextCursor: page.nextCursor,
-      });
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.get("/search", requireUser, async (context) => {
-    const parsed = parseChannelSearchParams(
-      new URL(context.req.url).searchParams,
-    );
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-    try {
-      const page = await store.search(context.var.actor, parsed.value);
-      const work = await store.workIn(context.var.actor, page.channels);
-      return context.json({
-        channels: page.channels.map((channel) =>
-          channelSummaryDto(channel, work.get(channel.id) ?? []),
-        ),
-        nextCursor: page.nextCursor,
-      });
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.post("/:channelId/activity", requireUser, async (context) => {
-    const parsed = parseActivityInput(
-      await context.req.json().catch(() => null),
-    );
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-    const channelId = context.req.param("channelId");
-    if (!channelId.trim()) {
-      return context.json({ error: "A channel id is required." }, 400);
-    }
-
-    try {
-      await store.recordActivity(context.var.actor, channelId, parsed.value);
-      return context.body(null, 204);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.post("/:channelId/busy", requireUser, async (context) => {
-    const body = (await context.req.json().catch(() => null)) as {
-      busy?: unknown;
-    } | null;
-    if (typeof body?.busy !== "boolean") {
-      return context.json({ error: "busy must be true or false" }, 400);
-    }
-    if (!context.req.param("channelId").trim()) {
-      return context.json({ error: "A channel id is required." }, 400);
-    }
-
-    try {
-      await store.signalChannelBusy(
-        context.var.actor,
-        context.req.param("channelId"),
-        body.busy,
-      );
-      return context.body(null, 204);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.put("/:channelId/pin", requireUser, async (context) => {
-    const body = await context.req.json().catch(() => null);
-    if (!isChannelInputObject(body)) {
-      return context.json({ error: "Pin input must be a JSON object." }, 400);
-    }
-    const { pinned } = body as { pinned?: unknown };
-    if (typeof pinned !== "boolean") {
-      return context.json({ error: "Pinned must be true or false." }, 400);
-    }
-
-    try {
+  routes.put(
+    "/:channelId/pin",
+    requireUser,
+    wrap(async (c) => {
+      const body = await c.req.json().catch(() => null);
+      if (!isChannelInputObject(body)) {
+        return c.json({ error: "Pin input must be a JSON object." }, 400);
+      }
+      const { pinned } = body as { pinned?: unknown };
+      if (typeof pinned !== "boolean") {
+        return c.json({ error: "Pinned must be true or false." }, 400);
+      }
       await store.setPinned(
-        context.var.actor,
-        context.req.param("channelId"),
+        c.var.actor,
+        c.req.param("channelId") ?? "",
         pinned,
       );
-      return context.json({ pinned });
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
+      return c.json({ pinned });
+    }),
+  );
 
-  routes.put("/:channelId/title", requireUser, async (context) => {
-    const parsed = parseTitleInput(await context.req.json().catch(() => null));
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-
-    try {
+  routes.put(
+    "/:channelId/title",
+    requireUser,
+    wrap(async (c) => {
+      const parsed = parseTitleInput(await c.req.json().catch(() => null));
+      if (!parsed.ok) return c.json({ error: parsed.error }, 400);
       const summary = await store.rename(
-        context.var.actor,
-        context.req.param("channelId"),
+        c.var.actor,
+        c.req.param("channelId") ?? "",
         parsed.title,
       );
-      return context.json({ summary });
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
+      return c.json({ summary });
+    }),
+  );
 
-  routes.patch("/:channelId", requireUser, async (context) => {
-    const raw = await context.req.json().catch(() => null);
-    if (!isChannelInputObject(raw)) {
-      return context.json({ error: "Send title or pinned to update." }, 400);
-    }
-    const body = raw as {
-      title?: unknown;
-      name?: unknown;
-      pinned?: unknown;
-    };
-    const hasTitle = body.title !== undefined || body.name !== undefined;
-    const hasPinned = body.pinned !== undefined;
-    if (!hasTitle && !hasPinned) {
-      return context.json({ error: "Send title or pinned to update." }, 400);
-    }
-
-    let parsedTitle: string | null | undefined;
-    if (hasTitle) {
-      const parsed = parseTitleInput({
-        title: body.title !== undefined ? body.title : body.name,
-      });
-      if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-      parsedTitle = parsed.title;
-    }
-
-    if (hasPinned && typeof body.pinned !== "boolean") {
-      return context.json({ error: "Pinned must be true or false." }, 400);
-    }
-
-    const channelId = context.req.param("channelId");
-    try {
-      const result: { summary?: string | null; pinned?: boolean } = {};
-      if (hasTitle) {
-        result.summary = await store.rename(
-          context.var.actor,
-          channelId,
-          parsedTitle ?? null,
-        );
-      }
-      if (hasPinned) {
-        await store.setPinned(
-          context.var.actor,
-          channelId,
-          body.pinned as boolean,
-        );
-        result.pinned = body.pinned as boolean;
-      }
-      return context.json(result);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.put("/:channelId/read", requireUser, async (context) => {
-    try {
-      await store.markRead(context.var.actor, context.req.param("channelId"));
-      return context.body(null, 204);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
-
-  routes.delete("/:channelId", requireUser, async (context) => {
-    const channelId = context.req.param("channelId");
-    try {
-      const deleted = await store.softDelete(
-        context.var.actor,
-        channelId,
-        context.req.query("discardFailedStart") === "true",
+  routes.patch(
+    "/:channelId",
+    requireUser,
+    wrap(async (c) => {
+      const raw = await c.req.json().catch(() => null);
+      const res = await patchChannelOp(
+        store,
+        c.var.actor,
+        c.req.param("channelId") ?? "",
+        isChannelInputObject(raw) ? raw : null,
       );
-      if (deleted !== false) await recordDeleted(context, channelId);
-      return context.body(null, 204);
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
+      return res.ok ? c.json(res.data) : c.json({ error: res.error }, 400);
+    }),
+  );
 
-  routes.get("/:channelId", requireUser, async (context) => {
-    try {
-      const channel = await store.get(
-        context.var.actor,
-        context.req.param("channelId"),
+  routes.put(
+    "/:channelId/read",
+    requireUser,
+    wrap(async (c) => {
+      await store.markRead(c.var.actor, c.req.param("channelId") ?? "");
+      return c.body(null, 204);
+    }),
+  );
+
+  routes.delete(
+    "/:channelId",
+    requireUser,
+    wrap(async (c) => {
+      await deleteChannelOp(
+        store,
+        c.var.actor,
+        c.req.param("channelId") ?? "",
+        c.req.query("discardFailedStart") === "true",
+        auditStore,
       );
-      if (!channel) {
-        return context.json({ error: "Couldn't find that conversation." }, 404);
-      }
-      const work = await store.workIn(context.var.actor, [channel]);
-      return context.json({
-        channel: {
-          ...channelDto(channel),
-          work: (work.get(channel.id) ?? []).map(channelWorkDto),
-        },
-      });
-    } catch (error) {
-      return mapStoreError(context, error);
-    }
-  });
+      return c.body(null, 204);
+    }),
+  );
+
+  routes.get(
+    "/:channelId",
+    requireUser,
+    wrap(async (c) => {
+      const ch = await getChannelOp(
+        store,
+        c.var.actor,
+        c.req.param("channelId") ?? "",
+      );
+      return ch
+        ? c.json({ channel: ch })
+        : c.json({ error: "Couldn't find that conversation." }, 404);
+    }),
+  );
 
   return routes;
 }

@@ -52,10 +52,7 @@ export function createApp(
   const app = new Hono<AppEnv>();
   const options = isDeclarativeOptions(first)
     ? first
-    : buildCreateAppOptionsFromLegacy(
-        unpackLegacyArgs(first, legacyTail),
-        () => app,
-      );
+    : buildCreateAppOptionsFromLegacy(unpackLegacyArgs(first, legacyTail));
   mountServerModules(app, options);
   return app;
 }

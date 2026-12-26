@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppVariables } from "../auth/guards";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import {
   type ArtifactEvent,
   type ArtifactEventHub,

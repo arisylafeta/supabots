@@ -373,9 +373,9 @@ export class LiveDictation {
     generation: number,
   ): Promise<{ language: string; refused: string[] } | null> {
     const first = languages[0] ?? "en-US";
-    const available = (
-      source.Recognition as unknown as { available?: Availability }
-    ).available;
+    const recognition: RecognitionConstructor & { available?: Availability } =
+      source.Recognition;
+    const available = recognition.available;
     if (typeof available !== "function")
       return { language: first, refused: [] };
     const wait =

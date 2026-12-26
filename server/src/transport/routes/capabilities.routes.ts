@@ -1,0 +1,283 @@
+import {
+  CAPABILITIES,
+  CAPABILITY_LABELS,
+  DEFAULT_CAPABILITIES,
+  isCapability,
+} from "../../admin/capabilities";
+import type { AuthenticatedActor } from "../../auth/types";
+import * as O from "../org";
+
+const route = O.tagOp("Capabilities");
+
+export interface CapabilityRowPort {
+  readonly capability: string;
+  readonly title: string;
+  readonly description: string;
+  readonly default: boolean;
+  readonly organization: boolean | null;
+  readonly roles: Record<string, boolean>;
+  readonly groups: Record<string, boolean>;
+}
+export interface CapabilityScopeChangePort {
+  readonly scopeKind: "organization" | "role" | "group";
+  readonly scopeId: string;
+  readonly capability: string;
+  readonly allowed: boolean | null;
+}
+
+export interface CapabilitiesEnterprisePort {
+  hasControls(): boolean;
+  readOverview(): Promise<
+    O.ServiceResultLike<{ readonly capabilities: readonly CapabilityRowPort[] }>
+  >;
+  batchSetCapabilities(
+    actor: AuthenticatedActor,
+    changes: readonly CapabilityScopeChangePort[],
+  ): Promise<
+    O.ServiceResultLike<{
+      readonly saved: readonly CapabilityScopeChangePort[];
+    }>
+  >;
+  readCallerCapabilities(
+    actorId: string,
+  ): Promise<{ capabilities: Record<string, boolean>; enforced: boolean }>;
+  stopMemberComputers(
+    actor: AuthenticatedActor,
+    userId: string,
+  ): Promise<O.ServiceResultLike<{ stopped: string[]; failed: unknown[] }>>;
+}
+
+const toV2Role = (r: string) => (r === "user" ? "member" : r);
+const toV1Role = (r: string) => (r === "member" ? "user" : r);
+const defaultRows = () =>
+  CAPABILITIES.map((capability) => ({
+    capability,
+    ...CAPABILITY_LABELS[capability],
+    default: DEFAULT_CAPABILITIES[capability],
+    organization: null as boolean | null,
+    roles: {} as Record<string, boolean>,
+    groups: {} as Record<string, boolean>,
+  }));
+
+const mapRow = (row: CapabilityRowPort) => ({
+  id: row.capability,
+  title: row.title,
+  description: row.description,
+  default: row.default,
+  organization: row.organization ?? null,
+  roles: Object.fromEntries(
+    Object.entries(row.roles ?? {}).map(([r, a]) => [toV2Role(r), a]),
+  ),
+  groups: row.groups ?? {},
+});
+
+const mapChange = (c: CapabilityScopeChangePort) =>
+  c.scopeKind === "role"
+    ? { ...c, scopeId: toV2Role(c.scopeId) }
+    : c.scopeKind === "organization"
+      ? { scopeKind: c.scopeKind, capability: c.capability, allowed: c.allowed }
+      : c;
+
+const BAD_CHANGE = "Name a capability, a scope and true, false or null.";
+const NL_GONE = "Natural-language capability drafting has been removed.";
+
+/** Org-scoped Capabilities & Member Computer Stop routes (7 chained routes). */
+export function createCapabilitiesRoutes(
+  enterprise: CapabilitiesEnterprisePort,
+) {
+  const noAdmin = (c: Parameters<typeof O.unavail>[0]) =>
+    O.unavail(
+      c,
+      "Admin settings aren't available on this server.",
+      "admin_settings_unavailable",
+    );
+
+  return O.orgFactory
+    .createApp()
+    .get(
+      "/capabilities",
+      route("listCapabilities"),
+      O.adminOnly("Only an admin can read the permission switches."),
+      async (c) => {
+        const ov = await enterprise.readOverview();
+        const rows = ov.ok ? ov.data.capabilities : defaultRows();
+        return c.json(
+          {
+            capabilities: rows
+              .filter((r) => isCapability(r.capability))
+              .map(mapRow),
+            nextCursor: null,
+          },
+          200,
+        );
+      },
+    )
+    .patch(
+      "/capabilities/:capabilityId",
+      route("updateCapability"),
+      O.adminOnly("Only an admin can change a permission switch."),
+      async (c) => {
+        const capability = c.req.param("capabilityId");
+        if (!isCapability(capability)) {
+          return O.problem(c, 404, "There is no such permission switch.", {
+            code: "capability_not_found",
+          });
+        }
+        const body = await O.readJsonObject(c);
+        if (!body)
+          return O.problem(c, 400, "Send the levels to change.", {
+            code: "invalid_body",
+          });
+        if (
+          body.teams &&
+          typeof body.teams === "object" &&
+          Object.keys(body.teams as Record<string, unknown>).length > 0
+        ) {
+          return O.problem(c, 400, "Teams aren't available on this server.", {
+            code: "teams_unavailable",
+          });
+        }
+        const changes: CapabilityScopeChangePort[] = [];
+        const addEntries = (
+          scopeKind: "role" | "group",
+          rec: unknown,
+          mapId: (id: string) => string = (id) => id,
+        ) => {
+          if (!rec || typeof rec !== "object") return;
+          for (const [k, allowed] of Object.entries(
+            rec as Record<string, boolean | null | undefined>,
+          )) {
+            if (allowed !== undefined)
+              changes.push({
+                scopeKind,
+                scopeId: mapId(k),
+                capability,
+                allowed,
+              });
+          }
+        };
+        if (body.organization !== undefined)
+          changes.push({
+            scopeKind: "organization",
+            scopeId: "",
+            capability,
+            allowed: body.organization as boolean | null,
+          });
+        addEntries("role", body.roles, toV1Role);
+        addEntries("group", body.groups);
+        if (changes.length > 0) {
+          const saved = await enterprise.batchSetCapabilities(
+            c.var.actor,
+            changes,
+          );
+          if (!saved.ok)
+            return O.problem(
+              c,
+              saved.status,
+              saved.detail ?? saved.error ?? "Request failed.",
+              { code: saved.code },
+            );
+        }
+        const ov = await enterprise.readOverview();
+        if (!ov.ok) return noAdmin(c);
+        const row = ov.data.capabilities.find(
+          (x) => x.capability === capability,
+        );
+        return row
+          ? c.json(mapRow(row), 200)
+          : O.problem(c, 404, "There is no such permission switch.", {
+              code: "capability_not_found",
+            });
+      },
+    )
+    .post(
+      "/capabilities/batch-update",
+      route("batchUpdateCapabilities"),
+      O.adminOnly("Only an admin can change the permission switches."),
+      async (c) => {
+        if (!enterprise.hasControls()) return noAdmin(c);
+        const body = await O.readJsonObject(c);
+        if (!Array.isArray(body?.changes)) return O.problem(c, 400, BAD_CHANGE);
+        const changes: CapabilityScopeChangePort[] = [];
+        for (const entry of body.changes) {
+          if (!entry || typeof entry !== "object")
+            return O.problem(c, 400, BAD_CHANGE);
+          const rec = entry as Record<string, unknown>;
+          const sk = rec.scopeKind;
+          if (sk !== "organization" && sk !== "role" && sk !== "group") {
+            return O.problem(c, 400, BAD_CHANGE);
+          }
+          const rawId =
+            typeof rec.scopeId === "string" ? rec.scopeId.trim() : "";
+          changes.push({
+            scopeKind: sk,
+            scopeId: sk === "role" ? toV1Role(rawId) : rawId,
+            capability: String(rec.capability ?? ""),
+            allowed:
+              rec.allowed === null || typeof rec.allowed === "boolean"
+                ? rec.allowed
+                : null,
+          });
+        }
+        return O.replyOutcome(
+          c,
+          await enterprise.batchSetCapabilities(c.var.actor, changes),
+          (d) => ({
+            saved: d.saved.map(mapChange),
+          }),
+        );
+      },
+    )
+    .post(
+      "/capabilities/translate",
+      route("translateCapabilityChanges"),
+      O.adminOnly("Only an admin can describe permission changes."),
+      (c) => O.problem(c, 410, NL_GONE),
+    )
+    .post(
+      "/capabilities/preview",
+      route("previewCapabilityChanges"),
+      O.adminOnly("Only an admin can preview permission changes."),
+      (c) => O.problem(c, 410, NL_GONE),
+    )
+    .get(
+      "/people/:personId/capabilities",
+      route("getPersonCapabilities"),
+      async (c) => {
+        const res = O.resolvePersonId(c, c.req.param("personId"));
+        if (!res.ok) return res.response;
+        if (res.personId !== c.var.actor.id) {
+          const denied = O.requireOrgAdmin(
+            c,
+            "You can only read your own permissions.",
+          );
+          return (
+            denied ??
+            O.notAvailable(
+              c,
+              "Reading another member's permissions isn't available on this server.",
+            )
+          );
+        }
+        return c.json(
+          await enterprise.readCallerCapabilities(c.var.actor.id),
+          200,
+        );
+      },
+    )
+    .post(
+      "/people/:personId/stop-computers",
+      route("stopPersonComputers"),
+      O.adminOnly("Only an admin can stop a member's computers."),
+      async (c) => {
+        const res = O.resolvePersonId(c, c.req.param("personId"));
+        if (!res.ok) return res.response;
+        return O.replyOutcome(
+          c,
+          await enterprise.stopMemberComputers(c.var.actor, res.personId),
+        );
+      },
+    );
+}
+
+export type CapabilitiesRoutes = ReturnType<typeof createCapabilitiesRoutes>;

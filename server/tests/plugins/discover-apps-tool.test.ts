@@ -69,7 +69,8 @@ function makeBrokerApp(
     categories: ["productivity"],
     actionCount: 25,
     classifiedCount: null,
-    scopeSets: null,
+    permissionCount: null,
+    scopedActionCount: null,
     connection: { kind: "consent" },
     ...overrides,
   };

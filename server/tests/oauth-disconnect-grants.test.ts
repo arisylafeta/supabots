@@ -18,7 +18,9 @@ import {
 import { redeemRemoteCode } from "../src/plugins/remote-oauth";
 import { createPluginRoutes } from "../src/plugins/routes";
 import { createPluginStore, PluginInvariantError } from "../src/plugins/store";
-import { createV2Routes } from "../src/v2";
+import { loadConfig } from "../src/config";
+import { createV2TransportRouter } from "../src/transport/v2-router";
+import { testEnvironment } from "./support/environment";
 
 function makeJwt(payload: unknown): string {
   const header = Buffer.from(JSON.stringify({ alg: "RS256" })).toString(
@@ -603,11 +605,10 @@ describe("user-oauth disconnect, ALL-tools default grants, and owner tool/refres
       auth,
       async () => true,
     );
-    const v1 = new Hono().route("/api/plugins", pluginRoutes);
-    const v2 = createV2Routes({
+    const v2 = createV2TransportRouter({
+      config: loadConfig(testEnvironment()),
       requireUser: auth,
-      canUseBot: async () => true,
-      v1Fetch: (request) => v1.fetch(request),
+      pluginStore: store as never,
     });
     const app = new Hono()
       .route("/api/plugins", pluginRoutes)

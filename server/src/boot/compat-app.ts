@@ -5,16 +5,14 @@ import {
   createRequireUser,
   requireAdmin,
 } from "../auth/guards";
+import { createAttachmentService } from "../channels/attachment-service";
 import type { DeploymentConfig } from "../config";
 import { mountDesktopConnectionFailure } from "../desktop-connection-failure";
 import { mountProviderOAuthProxy } from "../provider-oauth";
-import {
-  createOriginGuard,
-  createSingleUserGate,
-  type FrontDoorBindings,
-} from "../request-trust";
+import { createOriginGuard, createSingleUserGate } from "../request-trust";
 import { type AppEnv, defineRouteModule } from "../transport/factory";
-import { createV2Routes } from "../v2";
+import { createOpenApiRoutes } from "../transport/openapi-registry";
+import { createV2TransportRouter } from "../transport/v2-router";
 import type { LegacyAppServices, LegacyCreateAppTail } from "./compat-types";
 import type { CreateAppOptions, ServerModule } from "./module";
 import { createAdminCoreModule } from "./routes-admin";
@@ -136,7 +134,6 @@ export function unpackLegacyArgs(
 
 export function buildCreateAppOptionsFromLegacy(
   deps: LegacyAppServices,
-  appRef: () => Hono<AppEnv>,
 ): CreateAppOptions {
   const { config, auth, roleRepository } = deps;
   const authenticationUnavailable: MiddlewareHandler<{
@@ -194,6 +191,11 @@ export function buildCreateAppOptionsFromLegacy(
     );
   }
 
+  const hasSlackIdentity = Boolean(
+    deps.coworker?.delivery?.webhooks.slack &&
+      deps.coworker.delivery.webhooks.identity,
+  );
+
   const modules: ServerModule[] = [
     ...(machineCallbackRoutes.length > 0
       ? [{ name: "machine-callbacks", routes: machineCallbackRoutes }]
@@ -231,10 +233,7 @@ export function buildCreateAppOptionsFromLegacy(
       userInstructions: deps.userInstructions,
       identity: deps.identity,
       identityGithubCallback: deps.identityGithubCallback,
-      slackLinking: Boolean(
-        deps.coworker?.delivery?.webhooks.slack &&
-          deps.coworker.delivery.webhooks.identity,
-      ),
+      slackLinking: hasSlackIdentity,
       auditStore: deps.auditStore,
       threadIdentity: deps.threadIdentity,
     }),
@@ -243,42 +242,65 @@ export function buildCreateAppOptionsFromLegacy(
       name: "api-v2",
       routes: [
         defineRouteModule({
+          name: "openapi",
+          basePath: "/api/openapi.json",
+          trustTier: "authenticated",
+          publicApi: true,
+          router: createOpenApiRoutes(config.version),
+        }),
+        defineRouteModule({
           name: "api-v2",
           basePath: "/api/v2",
           trustTier: "machine-callback",
           publicApi: true,
           selfGuarded: true,
-          router: createV2Routes({
+          router: createV2TransportRouter({
             config,
             requireUser,
-            v1Fetch: (request, env) =>
-              appRef().fetch(
-                request,
-                env && typeof env === "object"
-                  ? (env as Partial<FrontDoorBindings>)
-                  : undefined,
-              ),
             auth,
-            peopleStore: deps.peopleStore,
-            onboardingStore: deps.onboardingStore,
-            profileStore: deps.profileStore,
-            userInstructions: deps.userInstructions,
-            userPreferences: deps.userPreferences,
-            identityProviders: deps.identityProviders,
+            roleRepository,
+            auditReader: deps.auditReader,
+            auditStore: deps.auditStore,
+            credentialService: deps.credentialService,
+            computerGateway: deps.computerGateway,
+            computerPolicy: deps.computerPolicy,
             agentProfileStore: deps.agentProfileStore,
             channelStore: deps.channelStore,
             channelEvents: deps.channelEvents,
-            auditStore: deps.auditStore,
+            componentStore: deps.componentStore,
+            pluginStore: deps.pluginStore,
+            threadIdentity: deps.threadIdentity,
+            peopleStore: deps.peopleStore,
+            identityProviders: deps.identityProviders,
+            intentRouter: deps.intentRouter,
+            pageFrames: deps.pageFrames,
+            routineRunner: deps.routineRunner,
+            routineStore: deps.routineStore,
+            onboardingStore: deps.onboardingStore,
+            userInstructions: deps.userInstructions,
+            attachments: deps.attachmentDatabase
+              ? createAttachmentService(deps.attachmentDatabase)
+              : undefined,
+            hostAccessBroker: deps.hostAccessBroker,
+            desktopHostToken: deps.desktopHostToken,
+            composio: deps.composio,
+            userPreferences: deps.userPreferences,
+            voiceSessions: deps.voiceSessions,
             identity: deps.identity,
-            hasComputerGateway: Boolean(deps.computerGateway),
-            hasBuiltInBots: Boolean(deps.agentProfileStore),
+            hasGithubIdentityCallback: Boolean(deps.identityGithubCallback),
+            profileStore: deps.profileStore,
+            hasLegacySandboxedStore: Boolean(deps._legacySandboxedStore),
             coworker: deps.coworker
               ? {
-                  setup: deps.coworker.setup,
-                  models: deps.coworker.models,
-                  modelChoices: deps.coworker.modelChoices,
-                  lifecycle: deps.coworker.lifecycle,
-                  groups: deps.coworker.groups,
+                  ...deps.coworker,
+                  ...(deps.coworker.delivery
+                    ? {
+                        delivery: {
+                          authenticated: deps.coworker.delivery.authenticated,
+                          hasSlackIdentity,
+                        },
+                      }
+                    : {}),
                 }
               : undefined,
           }),

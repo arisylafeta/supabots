@@ -4,8 +4,10 @@ import path from "node:path";
 import { Hono } from "hono";
 import { loadConfig } from "../src/config";
 import { entitlementAdvice } from "../src/setup/checklist";
-import { createV2MemoryRoutes } from "../src/v2/memory";
-import type { V2Deps, V2Variables } from "../src/v2/org";
+import { createLearningGoneAdminRoutes } from "../src/transport/routes/learning-gone-admin.routes";
+import { createLearningGoneAdminExtraRoutes } from "../src/transport/routes/learning-gone-admin-extra.routes";
+import { createLearningGonePersonRoutes } from "../src/transport/routes/learning-gone-person.routes";
+import type { OrgEnv } from "../src/transport/org";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../..");
 const SERVER_SRC = path.join(REPO_ROOT, "server/src");
@@ -121,17 +123,7 @@ describe("A05 post-LIB-4 CopilotKit/Intelligence & zombie cleanup", () => {
   });
 
   test("v2/memory removed Learning endpoints return RFC-9457 410 Gone", async () => {
-    const config = loadConfig({
-      DATABASE_URL: "postgres://openbot:openbot@127.0.0.1:5432/openbot",
-      KEY_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-      SUPABOTS_SINGLE_USER: "true",
-    });
-    const deps: V2Deps = {
-      config,
-      requireUser: async (_c, next) => next(),
-      v1Fetch: async () => new Response(null, { status: 404 }),
-    };
-    const app = new Hono<{ Variables: V2Variables }>();
+    const app = new Hono<OrgEnv>();
     app.use("*", async (c, next) => {
       c.set("actor", {
         id: "admin-1",
@@ -143,7 +135,9 @@ describe("A05 post-LIB-4 CopilotKit/Intelligence & zombie cleanup", () => {
       c.set("organizationId", "default");
       await next();
     });
-    app.route("/", createV2MemoryRoutes(deps));
+    app.route("/", createLearningGoneAdminRoutes());
+    app.route("/", createLearningGoneAdminExtraRoutes());
+    app.route("/", createLearningGonePersonRoutes());
 
     for (const [method, endpoint] of [
       ["GET", "/settings/learning"],

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createConversation,
   getConversation,
-} from "@/lib/api/generated/conversations/conversations";
+} from "@/lib/api/domains/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { type AgentChannel, channelOf } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";

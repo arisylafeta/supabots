@@ -1,61 +1,47 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   restorePersonAccess,
   revokePersonAccess,
   updatePerson,
-} from "@/lib/api/generated/people/people";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/people";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { type Person, peopleKeys, personOf } from "./queries";
 
 const FALLBACK = "Could not update that person";
 
-function invalidatePeople(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: peopleKeys.all });
-}
-
-export function setPersonRoleMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      userId: string;
-      role: "admin" | "member";
-    }): Promise<Person> =>
+export const setPersonRoleMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [peopleKeys.all],
+    async (v: { userId: string; role: "admin" | "member" }): Promise<Person> =>
       personOf(
         (
           await updatePerson(
             organizationId(),
-            variables.userId,
-            { role: variables.role },
-            { "Idempotency-Key": idempotencyKey() },
+            v.userId,
+            { role: v.role },
+            once(),
             { fallback: FALLBACK },
           )
         ).person,
       ),
-    onSuccess: () => invalidatePeople(queryClient),
-  });
-}
+  );
 
-/**
- * Remove somebody's access, or give it back.
- *
- * One mutation rather than two, because the row is a single decision with two directions and the
- * screen renders the same control either way. The API has an action for each direction.
- */
-export function setPersonAccessMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      userId: string;
-      revoked: boolean;
-    }): Promise<Person> =>
+/** Remove somebody's access, or give it back. */
+export const setPersonAccessMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [peopleKeys.all],
+    async (v: { userId: string; revoked: boolean }): Promise<Person> =>
       personOf(
         (
-          await (variables.revoked ? revokePersonAccess : restorePersonAccess)(
+          await (v.revoked ? revokePersonAccess : restorePersonAccess)(
             organizationId(),
-            variables.userId,
-            { "Idempotency-Key": idempotencyKey() },
+            v.userId,
+            once(),
             { fallback: FALLBACK },
           )
         ).person,
       ),
-    onSuccess: () => invalidatePeople(queryClient),
-  });
-}
+  );

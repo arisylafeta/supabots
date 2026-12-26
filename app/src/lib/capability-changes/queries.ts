@@ -1,73 +1,47 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { AuditEvent } from "@/components/audit/audit-cells";
-import { previewCapabilityChanges } from "@/lib/api/generated/capabilities/capabilities";
-import type { CapabilityAnswer as ApiCapabilityAnswer } from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { previewCapabilityChanges } from "@/lib/api/domains/governance";
+import { once } from "@/lib/api/every-page";
+import type {
+  CapabilityAnswer as ApiCapabilityAnswer,
+  CapabilityPreview as ApiCapabilityPreview,
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
 import type { CapabilityChange, CapabilityChangesCheck } from "./translate";
 
-/**
- * What the switches decide for one person, and which switch decided it: the API's
- * `CapabilityAnswer`. `scopeId` is the role, the team's id or the directory group's name that
- * decided it, and empty otherwise.
- */
 export type CapabilityAnswer = ApiCapabilityAnswer;
 
 /** A person's own recent use of a permission they would lose, as the trail records it. */
 export type CapabilityActivity = {
-  /** What is counted, after the number: "actions on their own computer". */
   what: string;
   count: number;
-  /** More than were counted. */
   more: boolean;
-  /** The newest few rows, for Audit's own cells to draw. */
   recent: AuditEvent[];
 };
 
-export type PreviewCapability = {
+export type PreviewCapability = Omit<
+  ApiCapabilityPreview["people"][number]["capabilities"][number],
+  "capability" | "activity"
+> & {
   capability: CapabilityKey;
-  title: string;
-  before: CapabilityAnswer;
-  after: CapabilityAnswer;
-  /** Only for a permission they lose whose use the trail records. */
   activity?: CapabilityActivity;
 };
 
-export type PreviewPerson = {
-  id: string;
-  email: string;
-  name: string | null;
-  /**
-   * Their role as a member of the organization. The list can grow, so it is read with
-   * `isOrganizationAdmin`, which reads a role this app doesn't know as a member's.
-   */
-  role: string;
-  groups: string[];
-  /** Each permission the changes touch, before and after. */
+export type PreviewPerson = Omit<
+  ApiCapabilityPreview["people"][number],
+  "capabilities"
+> & {
   capabilities: PreviewCapability[];
 };
 
-/**
- * Each member's permissions before and after, decided on the server by the rule OpenBot enforces.
- * `people` lists those losing a permission first, then those gaining one, then those keeping one
- * through a different switch; it is capped, and `counts` is over everybody.
- */
-export type CapabilityPreview = {
+/** Each member's permissions before and after, decided on the server. */
+export type CapabilityPreview = Omit<
+  ApiCapabilityPreview,
+  "check" | "people"
+> & {
   check: CapabilityChangesCheck;
   people: PreviewPerson[];
-  counts: {
-    people: number;
-    losing: number;
-    gaining: number;
-    keeping: number;
-    unchanged: number;
-  };
-  activity: {
-    days: number;
-    /** Permissions somebody loses whose use the trail does not record. */
-    unmapped: { capability: CapabilityKey; title: string }[];
-  };
-  warning: string | null;
 };
 
 export const capabilityChangeKeys = {
@@ -76,25 +50,18 @@ export const capabilityChangeKeys = {
     ["capability-changes", "preview", { changes }] as const,
 };
 
-/**
- * Who these changes would change, and whether they check. Writes nothing.
- *
- * Keyed by the changes themselves: the answer is about those changes and nothing else. Not retried,
- * as a boundary's dry-run is not.
- */
-export function capabilityChangesPreviewQueryOptions(
+/** Who these changes would affect, and whether they check. Writes nothing. */
+export const capabilityChangesPreviewQueryOptions = (
   changes: readonly CapabilityChange[],
-) {
-  return queryOptions({
+) =>
+  queryOptions({
     queryKey: capabilityChangeKeys.preview(changes),
     queryFn: ({ signal }): Promise<CapabilityPreview> =>
-      // An action that saves nothing: each ask is its own, so each gets its own key.
       previewCapabilityChanges(
         organizationId(),
         { changes: [...changes] },
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { signal, fallback: "Couldn't work out who these changes affect." },
       ) as Promise<CapabilityPreview>,
     retry: false,
   });
-}

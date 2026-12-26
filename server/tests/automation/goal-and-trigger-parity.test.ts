@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TurnRunner } from "@openbot/toolkit/turn";
+import { z } from "zod";
 import type { GrantedTool } from "../../src/agents/granted-tool";
 import {
   type ChannelLookupPort,
@@ -61,7 +62,11 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
       userId: "user-1",
       orgId: "org-1",
       botId: "bot-1",
-      goal: { title: "Ship release", outcome: "Green CI and tag pushed" },
+      goal: {
+        title: "Ship release",
+        maxTurns: 5,
+        outcome: "Green CI and tag pushed",
+      },
     });
 
     const first = await store.recordTurnOutcome("user-1", created.id, {
@@ -77,7 +82,7 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
     const stale = await store.recordTurnOutcome("user-1", created.id, {
       expectedTurnsUsed: 0,
       turnsUsed: 1,
-      status: "completed",
+      status: "done",
       lastVerdict: "done",
       lastReason: "Stale writer",
     });
@@ -104,7 +109,7 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
       userId: "user-1",
       orgId: "org-1",
       botId: "bot-1",
-      goal: { title: "Await CI", outcome: "CI passes" },
+      goal: { title: "Await CI", maxTurns: 5, outcome: "CI passes" },
     });
 
     const waitController = createBotGoalController({
@@ -154,13 +159,13 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
       userId: "alice",
       orgId: "org-1",
       botId: "bot-shared",
-      goal: { title: "Alice goal", outcome: "Done" },
+      goal: { title: "Alice goal", maxTurns: 5, outcome: "Done" },
     });
     await store.createForOwner({
       userId: "bob",
       orgId: "org-1",
       botId: "bot-shared",
-      goal: { title: "Bob goal", outcome: "Done" },
+      goal: { title: "Bob goal", maxTurns: 5, outcome: "Done" },
     });
 
     await port.setWaitBarrier("alice", "bot-shared", {
@@ -181,9 +186,10 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
       "bg-session:sess-other",
     );
     expect(wrongClear).toBe(false);
+    const aliceBarrier = (await store.getLatestForOwner("alice", "bot-shared"))
+      ?.wait_barrier;
     expect(
-      (await store.getLatestForOwner("alice", "bot-shared"))?.wait_barrier
-        ?.target,
+      aliceBarrier?.type === "session" ? aliceBarrier.target : undefined,
     ).toBe("bg-session:sess-1");
     expect(
       (await store.getLatestForOwner("alice", "bot-shared"))?.turns_used,
@@ -199,10 +205,11 @@ describe("A11 characterization: bot-dock CAS recordTurnOutcome & GoalBarrierPort
     expect(
       (await store.getLatestForOwner("alice", "bot-shared"))?.wait_barrier,
     ).toBeNull();
-    expect(
-      (await store.getLatestForOwner("bob", "bot-shared"))?.wait_barrier
-        ?.target,
-    ).toBe("bg-session:sess-2");
+    const bobBarrier = (await store.getLatestForOwner("bob", "bot-shared"))
+      ?.wait_barrier;
+    expect(bobBarrier?.type === "session" ? bobBarrier.target : undefined).toBe(
+      "bg-session:sess-2",
+    );
   });
 });
 
@@ -214,7 +221,7 @@ describe("A11 characterization: unified AutomationRunner & ChannelLookupPort", (
       userId: "u1",
       orgId: "org-1",
       botId: "bot-1",
-      goal: { title: "Monitor inbox", outcome: "Triaged" },
+      goal: { title: "Monitor inbox", maxTurns: 5, outcome: "Triaged" },
     });
 
     const busySignals: boolean[] = [];
@@ -231,8 +238,10 @@ describe("A11 characterization: unified AutomationRunner & ChannelLookupPort", (
 
     const runTurn: TurnRunner = async (input) => {
       observedInitiator = input.initiator;
-      observedBarrierDuringTurn = (await store.getLatestForOwner("u1", "bot-1"))
-        ?.wait_barrier?.target;
+      const barrier = (await store.getLatestForOwner("u1", "bot-1"))
+        ?.wait_barrier;
+      observedBarrierDuringTurn =
+        barrier?.type === "session" ? barrier.target : undefined;
       return { replyText: "Checked inbox." };
     };
 
@@ -409,14 +418,14 @@ describe("A11 characterization: cron + webhook trigger enqueueing & proactive gu
         ref: "gmail/list_messages",
         name: "mcp__gmail__list_messages",
         description: "List messages",
-        parameters: { type: "object", properties: {} },
+        parameters: z.object({}),
         execute: async () => "messages",
       },
       {
         ref: "gmail/send_email",
         name: "mcp__gmail__send_email",
         description: "Send email",
-        parameters: { type: "object", properties: {} },
+        parameters: z.object({}),
         execute: async () => {
           writeExecuted = true;
           return "sent";

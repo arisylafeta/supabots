@@ -23,7 +23,10 @@ function makeApp(roles: ("admin" | "member")[] | null) {
               },
       },
     },
-    { rolesForUser: async () => roles ?? [] },
+    {
+      rolesForUser: async () =>
+        (roles ?? []).map((r) => (r === "admin" ? "admin" : "user")),
+    },
     undefined,
     {
       list: async () => [],

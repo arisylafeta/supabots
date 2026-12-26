@@ -100,16 +100,6 @@ export const AUDIT_FILTER_KEYS = [
   "to",
 ] as const satisfies readonly (keyof AuditFilters)[];
 
-export type AuditFilterKey = (typeof AUDIT_FILTER_KEYS)[number];
-
-const LISTS = new Set<AuditFilterKey>([
-  "eventType",
-  "initiatorKind",
-  "app",
-  "tool",
-  "intent",
-]);
-
 /** Whether the filters narrow anything at all. */
 export function hasAuditFilters(filters: AuditFilters): boolean {
   return AUDIT_FILTER_KEYS.some((key) => {
@@ -133,25 +123,6 @@ export function auditFilterParams(filters: AuditFilters): [string, string][] {
     }
   }
   return params;
-}
-
-/** The filters read back from a query string, the way the server reads them. */
-export function auditFiltersFromParams(params: URLSearchParams): AuditFilters {
-  const filters: AuditFilters = {};
-  for (const key of AUDIT_FILTER_KEYS) {
-    const raw = params.get(key);
-    if (raw === null || raw.trim() === "") continue;
-    if (LISTS.has(key)) {
-      const values = raw
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
-      if (values.length > 0) (filters as Record<string, unknown>)[key] = values;
-    } else {
-      (filters as Record<string, unknown>)[key] = raw;
-    }
-  }
-  return filters;
 }
 
 const BROKERS = /^(composio|arcade)-/i;

@@ -6,9 +6,10 @@ import {
   setAppAccountMode,
   setAppOAuthClient,
   updateApp,
-} from "@/lib/api/generated/apps/apps";
-import type { App } from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/apps";
+import { once } from "@/lib/api/every-page";
+import type { App } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { invalidatePlugins } from "@/lib/plugins/mutations";
 import type { SharedUseApproval } from "@/lib/plugins/shared-use";
@@ -23,6 +24,8 @@ import type { SharedUseApproval } from "@/lib/plugins/shared-use";
  */
 
 const FALLBACK = "That didn't work. Try again.";
+const pluginMut = <V, R>(qc: QueryClient, mutationFn: (v: V) => Promise<R>) =>
+  mutationOptions({ mutationFn, onSettled: () => invalidatePlugins(qc) });
 
 /** A catalogue entry to add, by its key; the catalogue supplies the address. */
 export type CuratedServerInput = {
@@ -34,9 +37,10 @@ export type CuratedServerInput = {
 };
 
 /** Add an entry of OpenBot's own catalogue (createApp, from a directory entry). An admin's. */
-export function addCuratedServerMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: CuratedServerInput): Promise<App> =>
+export const addCuratedServerMutationOptions = (qc: QueryClient) =>
+  pluginMut(
+    qc,
+    (input: CuratedServerInput): Promise<App> =>
       createApp(
         organizationId(),
         {
@@ -45,12 +49,10 @@ export function addCuratedServerMutationOptions(queryClient: QueryClient) {
           ...(input.instanceHost ? { instanceHost: input.instanceHost } : {}),
           ...(input.credentialId ? { credentialId: input.credentialId } : {}),
         },
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { fallback: FALLBACK },
       ),
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+  );
 
 /** What a person types to add an MCP server from Connections. */
 export type AddServerByUrlInput = {
@@ -81,11 +83,10 @@ export type AddServerByUrlOutcome =
  * how it is reached and the answer comes back on `signIn`: true means each person signs in to it
  * next.
  */
-export function addServerByUrlMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (
-      input: AddServerByUrlInput,
-    ): Promise<AddServerByUrlOutcome> => {
+export const addServerByUrlMutationOptions = (qc: QueryClient) =>
+  pluginMut(
+    qc,
+    async (input: AddServerByUrlInput): Promise<AddServerByUrlOutcome> => {
       try {
         const server = await createApp(
           organizationId(),
@@ -95,7 +96,7 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
             url: input.url,
             ...(input.token ? { token: input.token } : {}),
           },
-          { "Idempotency-Key": idempotencyKey() },
+          once(),
           { fallback: "Couldn't add that server. Try again." },
         );
         return { added: true, server, signIn: server.signIn };
@@ -115,64 +116,43 @@ export function addServerByUrlMutationOptions(queryClient: QueryClient) {
         };
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+  );
 
 /**
  * Add an app of the wider directory (createApp, from a directory entry), named by its entry's id.
  * An admin's. Answers the new app's id, which is what a sign-in started on the same press is asked
  * against.
  */
-export function addDirectoryAppMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: {
-      directoryEntryId: string;
-    }): Promise<string> => {
-      const app = await createApp(
-        organizationId(),
-        { from: "directory", directoryEntryId: input.directoryEntryId },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "That app could not be added." },
-      );
-      return app.id;
-    },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+export const addDirectoryAppMutationOptions = (qc: QueryClient) =>
+  pluginMut(
+    qc,
+    async (input: { directoryEntryId: string }) =>
+      (
+        await createApp(
+          organizationId(),
+          { from: "directory", directoryEntryId: input.directoryEntryId },
+          once(),
+          { fallback: "That app could not be added." },
+        )
+      ).id,
+  );
 
 /**
  * Ask an app what it offers now (refreshApp), which is what makes a newly-added action appear. The
  * generated client encodes the id, which matters here: a server's id is whatever an admin chose.
  */
-export function refreshPluginServerMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (serverId: string) => {
-      await refreshApp(
-        organizationId(),
-        serverId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      );
-    },
-    onSettled: () => invalidatePlugins(queryClient),
+export const refreshPluginServerMutationOptions = (qc: QueryClient) =>
+  pluginMut(qc, async (serverId: string) => {
+    await refreshApp(organizationId(), serverId, once(), {
+      fallback: FALLBACK,
+    });
   });
-}
 
 /** Remove an app for everybody (deleteApp). Safe to press again if it stopped partway. */
-export function removePluginServerMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (serverId: string) => {
-      await deleteApp(
-        organizationId(),
-        serverId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      );
-    },
-    onSettled: () => invalidatePlugins(queryClient),
+export const removePluginServerMutationOptions = (qc: QueryClient) =>
+  pluginMut(qc, async (serverId: string) => {
+    await deleteApp(organizationId(), serverId, once(), { fallback: FALLBACK });
   });
-}
 
 /** The deployment's OAuth client for a vendor reached as the person asking. */
 export type OAuthClientInput = {
@@ -189,41 +169,33 @@ export type OAuthClientInput = {
  * rotated without the app being added again. It is recorded against the app, so it can only happen
  * once the app exists, which is why the page chains it rather than sending both at once.
  */
-export function registerOAuthClientMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: OAuthClientInput) => {
-      await setAppOAuthClient(
-        organizationId(),
-        input.serverId,
-        { clientId: input.clientId, clientSecret: input.clientSecret },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "That OAuth client could not be registered." },
-      );
-    },
-    onSettled: () => invalidatePlugins(queryClient),
+export const registerOAuthClientMutationOptions = (qc: QueryClient) =>
+  pluginMut(qc, async (input: OAuthClientInput) => {
+    await setAppOAuthClient(
+      organizationId(),
+      input.serverId,
+      { clientId: input.clientId, clientSecret: input.clientSecret },
+      once(),
+      { fallback: "That OAuth client could not be registered." },
+    );
   });
-}
 
 /**
  * Who may give an app to a Bot (updateApp): any Bot's owner, for their own Bot, or only an admin.
  */
-export function setOwnerGrantsMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      serverId: string;
-      ownerGrants: "any" | "admin";
-    }) => {
+export const setOwnerGrantsMutationOptions = (qc: QueryClient) =>
+  pluginMut(
+    qc,
+    async (v: { serverId: string; ownerGrants: "any" | "admin" }) => {
       await updateApp(
         organizationId(),
-        variables.serverId,
-        { ownerGrants: variables.ownerGrants },
-        { "Idempotency-Key": idempotencyKey() },
+        v.serverId,
+        { ownerGrants: v.ownerGrants },
+        once(),
         { fallback: "Couldn't change who can give this app." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+  );
 
 /**
  * What switching an app's account mode would do, asked before it is done.
@@ -252,7 +224,7 @@ export async function accountModePreview(
     organizationId(),
     serverId,
     { mode, validateOnly: true },
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     { fallback: "What the switch would change could not be read." },
   );
   return {
@@ -269,24 +241,20 @@ export async function accountModePreview(
  * Switch an app's account mode for real. `approvals` carries the admin's narrowed approvals, keyed by
  * Bot id, for Bots the preview listed; a Bot not named gets the approval the preview listed.
  */
-export function setAccountModeMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const setAccountModeMutationOptions = (qc: QueryClient) =>
+  pluginMut(
+    qc,
+    async (v: {
       serverId: string;
       mode: "personal" | "shared";
       approvals?: Record<string, SharedUseApproval>;
     }) => {
       await setAppAccountMode(
         organizationId(),
-        variables.serverId,
-        {
-          mode: variables.mode,
-          ...(variables.approvals ? { approvals: variables.approvals } : {}),
-        },
-        { "Idempotency-Key": idempotencyKey() },
+        v.serverId,
+        { mode: v.mode, ...(v.approvals ? { approvals: v.approvals } : {}) },
+        once(),
         { fallback: "The switch did not finish, and nothing was changed." },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+  );

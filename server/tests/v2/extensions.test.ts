@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ZodType } from "zod";
-import * as generated from "../../../app/src/lib/api/generated/index.zod";
+import { buildDerivedOpenApiDocument } from "../../src/transport/openapi-registry";
+import * as generated from "./support/schemas";
 import {
   assertProblem,
   createExtensionHarness,
@@ -79,9 +78,7 @@ type Operation = {
 const PREFIX = "/api/v2/organizations/{organizationId}";
 
 function loadOperations(): Operation[] {
-  const spec = Bun.YAML.parse(
-    readFileSync(join(import.meta.dir, "../../../api/openapi.yaml"), "utf8"),
-  ) as {
+  const spec = buildDerivedOpenApiDocument() as unknown as {
     security?: unknown[];
     paths: Record<string, Record<string, Record<string, unknown>>>;
   };

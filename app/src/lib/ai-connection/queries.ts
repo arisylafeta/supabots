@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { AiConnection } from "@/lib/api/generated/model";
-import { getAiConnection } from "@/lib/api/generated/models/models";
+import { getAiConnection } from "@/lib/api/domains/models";
+import type { AiConnection } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { invokeDesktop } from "@/lib/desktop/queries";

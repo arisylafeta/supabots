@@ -28,7 +28,7 @@ import type {
 import { createAgentRoutes, parseAgentInput } from "../src/agents/routes";
 import type { AppVariables } from "../src/auth/guards";
 import { loadConfig } from "../src/config";
-import { createV2Routes } from "../src/v2";
+import { createV2TransportRouter } from "../src/transport/v2-router";
 import { testEnvironment } from "./support/environment";
 
 const CUSTOM_DESIGN: BotAvatarDesign = {
@@ -213,13 +213,10 @@ describe("Bot avatarDesign API parsing, persistence, and RBAC", () => {
       async softDelete() {},
     };
 
-    const v1 = new Hono<{ Variables: AppVariables }>();
-    v1.route("/api/agents", createAgentRoutes(store, requireUser));
-
-    const v2 = createV2Routes({
+    const v2 = createV2TransportRouter({
       config: loadConfig(testEnvironment()),
       requireUser,
-      v1Fetch: (request) => v1.request(request),
+      agentProfileStore: store as never,
     });
 
     // POST /bots persists avatarDesign

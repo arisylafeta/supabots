@@ -261,8 +261,8 @@ function appSignedInAs(userId: string) {
  * claim the bytes do not corroborate comes back 415 on the file, which would pass a status
  * assertion about a size limit for entirely the wrong reason.
  */
-function pngOfSize(size: number): Uint8Array {
-  const bytes = new Uint8Array(size);
+function pngOfSize(size: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(new ArrayBuffer(size));
   bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   return bytes;
 }

@@ -79,7 +79,6 @@ beforeEach(async () => {
       .insert(agentProfiles)
       .values({
         agentId: id,
-        name,
         title: "",
         roleDescription: "",
         avatarSeed: id,

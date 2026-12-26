@@ -5,7 +5,7 @@ import {
   CredentialRefusedError,
   type CredentialStore,
 } from "../credentials";
-import type { Database } from "../db/client";
+import type { Database, DatabaseExecutor } from "../db/client";
 import { identityLinkChallenges, identityLinks } from "../db/schema";
 import { identityRealmLock, identityUserLock } from "./store";
 
@@ -67,12 +67,12 @@ async function revokeIfLive(
 export async function retireIdentityLinks(
   database: Database,
   credentials: Pick<CredentialStore, "revoke">,
-  auditFor: (executor: Database) => AuditStore,
+  auditFor: (executor: DatabaseExecutor) => AuditStore,
   userId: string,
   by: string,
 ): Promise<number> {
   return database.transaction(async (transaction) => {
-    const auditStore = auditFor(transaction as unknown as Database);
+    const auditStore = auditFor(transaction);
     await identityUserLock(transaction, userId);
     await transaction
       .delete(identityLinkChallenges)

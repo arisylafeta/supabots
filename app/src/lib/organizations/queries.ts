@@ -3,20 +3,19 @@ import {
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import { everyPage } from "@/lib/api/every-page";
+import {
+  listInvitations,
+  listOrganizationInvitations,
+  listOrganizationMembers,
+  listOrganizations,
+} from "@/lib/api/domains/organizations";
+import { allPages } from "@/lib/api/every-page";
 import type {
   Invitation,
   Organization,
   OrganizationInvitation,
   OrganizationMember,
-} from "@/lib/api/generated/model";
-import {
-  getInvitation,
-  listInvitations,
-  listOrganizationInvitations,
-  listOrganizationMembers,
-  listOrganizations,
-} from "@/lib/api/generated/organizations/organizations";
+} from "@/lib/api/models";
 import { ClientError, client } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
@@ -279,20 +278,6 @@ export async function ensureCurrentOrganization(
 }
 
 /**
- * The name of the organization the person is working in, for a page that says whose something is.
- * Undefined until the list has answered, and where OpenBot keeps one organization and lists none.
- */
-export function useCurrentOrganizationName(): string | undefined {
-  const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const mine = useQuery({
-    ...ownOrganizationsQueryOptions(),
-    enabled: capabilities.data?.edition === "team",
-  });
-  return mine.data?.organizations.find((one) => one.id === mine.data?.currentId)
-    ?.name;
-}
-
-/**
  * Whether the person has an organization to show: one to switch to, to open the settings of, or to
  * create. An OpenBot that lists none has none, and its account menu is as it always was.
  */
@@ -335,43 +320,35 @@ const SENT_INVITATIONS_FALLBACK =
   "Couldn't load the invitations. Try again in a moment.";
 const INVITATIONS_FALLBACK =
   "Couldn't load your invitations. Try again in a moment.";
-const INVITATION_FALLBACK =
-  "Couldn't load that invitation. Try again in a moment.";
 
 /** Every member of an organization, in the order they joined. Any member can read it. */
-export function organizationMembersQueryOptions(organizationId: string) {
-  return queryOptions({
+export const organizationMembersQueryOptions = (organizationId: string) =>
+  queryOptions({
     queryKey: organizationKeys.members(organizationId),
     queryFn: ({ signal }): Promise<OrganizationMemberSummary[]> =>
-      everyPage(async (cursor) => {
-        const page = await listOrganizationMembers(
-          organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: MEMBERS_FALLBACK },
-        );
-        return { items: page.members, nextCursor: page.nextCursor };
-      }),
+      allPages("members", (p) =>
+        listOrganizationMembers(organizationId, p, {
+          signal,
+          fallback: MEMBERS_FALLBACK,
+        }),
+      ),
   });
-}
 
 /**
  * Every invitation an organization sent that is still waiting, expired or was declined, the newest
  * first. Only its owner and admins can read it; anybody else is refused in the server's sentence.
  */
-export function sentInvitationsQueryOptions(organizationId: string) {
-  return queryOptions({
+export const sentInvitationsQueryOptions = (organizationId: string) =>
+  queryOptions({
     queryKey: organizationKeys.sentInvitations(organizationId),
     queryFn: ({ signal }): Promise<SentInvitation[]> =>
-      everyPage(async (cursor) => {
-        const page = await listOrganizationInvitations(
-          organizationId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: SENT_INVITATIONS_FALLBACK },
-        );
-        return { items: page.invitations, nextCursor: page.nextCursor };
-      }),
+      allPages("invitations", (p) =>
+        listOrganizationInvitations(organizationId, p, {
+          signal,
+          fallback: SENT_INVITATIONS_FALLBACK,
+        }),
+      ),
   });
-}
 
 /**
  * Every invitation sent to the person's address that they have not answered, the newest first. One
@@ -379,18 +356,14 @@ export function sentInvitationsQueryOptions(organizationId: string) {
  * expired one, an organization the request named that is not the person's) fails in the server's
  * sentence: it is never "no invitations".
  */
-export function receivedInvitationsQueryOptions() {
-  return queryOptions({
+export const receivedInvitationsQueryOptions = () =>
+  queryOptions({
     queryKey: organizationKeys.invitations(),
     queryFn: async ({ signal }): Promise<ReceivedInvitation[]> => {
       try {
-        return await everyPage(async (cursor) => {
-          const page = await listInvitations(
-            { limit: 100, ...(cursor ? { cursor } : {}) },
-            { signal, fallback: INVITATIONS_FALLBACK },
-          );
-          return { items: page.invitations, nextCursor: page.nextCursor };
-        });
+        return await allPages("invitations", (p) =>
+          listInvitations(p, { signal, fallback: INVITATIONS_FALLBACK }),
+        );
       } catch (error) {
         // An OpenBot that keeps one organization has no invitations to list, as it has no list of them.
         if (noSuchAddress(error)) return [];
@@ -404,40 +377,6 @@ export function receivedInvitationsQueryOptions() {
      */
     refetchOnWindowFocus: "always",
   });
-}
-
-/**
- * One invitation sent to the person's address, in whatever state it is in, for the page its link
- * opens. Null when there is none: it does not exist, or it was sent to another address.
- */
-export function receivedInvitationQueryOptions(invitationId: string) {
-  return queryOptions({
-    queryKey: organizationKeys.invitation(invitationId),
-    queryFn: async ({ signal }): Promise<ReceivedInvitation | null> => {
-      try {
-        return (
-          await getInvitation(invitationId, {
-            signal,
-            fallback: INVITATION_FALLBACK,
-          })
-        ).invitation;
-      } catch (error) {
-        /*
-         * Not found is an answer, which the page says in words: the invitation's own
-         * (`INVITATION_NOT_FOUND`, api/openapi/organizations.yaml), or an OpenBot with no
-         * invitations at all. Any other refusal is said as one.
-         */
-        if (
-          (error instanceof ClientError &&
-            error.code === "INVITATION_NOT_FOUND") ||
-          noSuchAddress(error)
-        )
-          return null;
-        throw error;
-      }
-    },
-  });
-}
 
 /**
  * How many invitations are waiting for the person's answer, for the account menu. Zero where

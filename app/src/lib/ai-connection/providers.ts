@@ -1,7 +1,4 @@
-import type {
-  AiConnectionLogin,
-  AiConnectionProvider,
-} from "@/lib/api/generated/model";
+import type { AiConnectionLogin, AiConnectionProvider } from "@/lib/api/models";
 
 /**
  * The providers Settings offers for the AI connection, in the setup window's order and words.

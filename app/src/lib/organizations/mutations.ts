@@ -1,19 +1,17 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import type {
-  AssignableRole,
-  OrganizationInvitationResponse,
-} from "@/lib/api/generated/model";
 import {
-  acceptInvitation,
   cancelOrganizationInvitation,
   createOrganization,
   createOrganizationInvitation,
-  declineInvitation,
   removeOrganizationMember,
   updateOrganization,
   updateOrganizationMember,
-} from "@/lib/api/generated/organizations/organizations";
-import { idempotencyKey } from "@/lib/api/request";
+} from "@/lib/api/domains/organizations";
+import { invMut, once } from "@/lib/api/every-page";
+import type {
+  AssignableRole,
+  OrganizationInvitationResponse,
+} from "@/lib/api/models";
 import type { KnownRole } from "@/lib/auth/roles";
 import { currentOrganizationId, setCurrentOrganization } from "./current";
 import {
@@ -24,20 +22,11 @@ import {
   workIn,
 } from "./queries";
 
-const CREATE_FALLBACK = "Couldn't create the organization. Try again.";
-const RENAME_FALLBACK = "Couldn't rename the organization. Try again.";
-const INVITE_FALLBACK = "Couldn't send the invitation. Try again.";
-const CANCEL_FALLBACK = "Couldn't cancel the invitation. Try again.";
-const REMOVE_FALLBACK = "Couldn't remove them. Try again.";
-const CHANGE_ROLE_FALLBACK = "Couldn't change their role. Try again.";
-const LEAVE_FALLBACK = "Couldn't leave the organization. Try again.";
-const ACCEPT_FALLBACK = "Couldn't accept the invitation. Try again.";
-const DECLINE_FALLBACK = "Couldn't decline the invitation. Try again.";
-
 /** Everything read about organizations is read again: the list, members and invitations alike. */
-function invalidateOrganizations(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: organizationKeys.all });
-}
+const invalidateOrganizations = (qc: QueryClient) =>
+  qc.invalidateQueries({ queryKey: organizationKeys.all });
+const orgMut = <V, R>(qc: QueryClient, fn: (v: V) => Promise<R>) =>
+  invMut(qc, [organizationKeys.all], fn);
 
 /**
  * Work in another of the person's organizations.
@@ -47,113 +36,84 @@ function invalidateOrganizations(queryClient: QueryClient) {
  * drawn again for the new one), and only then does the app change over: everything it held for the
  * old organization is dropped (query-client.ts) and every screen is drawn again from the new one.
  */
-export function switchOrganizationMutationOptions(
-  queryClient: QueryClient,
+export const switchOrganizationMutationOptions = (
+  qc: QueryClient,
   leave: () => Promise<void> = async () => {},
-) {
-  return mutationOptions({
-    mutationFn: (organizationId: string) => workIn(organizationId),
+) =>
+  mutationOptions({
+    mutationFn: workIn,
     onSuccess: async (_done, organizationId) => {
       await leave();
       setCurrentOrganization(organizationId);
-      await invalidateOrganizations(queryClient);
+      await invalidateOrganizations(qc);
     },
   });
-}
 
 /**
  * Create an organization, owned by the person who asked. A refusal is the server's own sentence.
  * The person keeps working where they were: switching to the new one is the caller's next step.
  */
-export function createOrganizationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (name: string): Promise<OrganizationSummary> =>
+export const createOrganizationMutationOptions = (qc: QueryClient) =>
+  orgMut(
+    qc,
+    async (name: string): Promise<OrganizationSummary> =>
       (
-        await createOrganization(
-          { name },
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: CREATE_FALLBACK },
-        )
+        await createOrganization({ name }, once(), {
+          fallback: "Couldn't create the organization. Try again.",
+        })
       ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+  );
 
 /** Give an organization a new name. Only its owner and admins can; anybody else is refused in words. */
-export function renameOrganizationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const renameOrganizationMutationOptions = (qc: QueryClient) =>
+  orgMut(
+    qc,
+    async (v: {
       organizationId: string;
       name: string;
     }): Promise<OrganizationSummary> =>
       (
-        await updateOrganization(
-          variables.organizationId,
-          { name: variables.name },
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: RENAME_FALLBACK },
-        )
+        await updateOrganization(v.organizationId, { name: v.name }, once(), {
+          fallback: "Couldn't rename the organization. Try again.",
+        })
       ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+  );
 
 /**
  * Invite the person with an address to an organization, with a role. The answer says how they hear
  * of it: `emailed`, or `link` when the inviter passes the invitation's link on themselves.
  */
-export function inviteToOrganizationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (variables: {
+export const inviteToOrganizationMutationOptions = (qc: QueryClient) =>
+  orgMut(
+    qc,
+    (v: {
       organizationId: string;
       email: string;
       role: AssignableRole;
     }): Promise<OrganizationInvitationResponse> =>
       createOrganizationInvitation(
-        variables.organizationId,
-        { email: variables.email, role: variables.role },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: INVITE_FALLBACK },
+        v.organizationId,
+        { email: v.email, role: v.role },
+        once(),
+        { fallback: "Couldn't send the invitation. Try again." },
       ),
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+  );
 
 /** Take back an invitation an organization sent, whatever state it is in. */
-export function cancelSentInvitationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (variables: {
-      organizationId: string;
-      invitationId: string;
-    }): Promise<void> =>
-      cancelOrganizationInvitation(
-        variables.organizationId,
-        variables.invitationId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: CANCEL_FALLBACK },
-      ),
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+export const cancelSentInvitationMutationOptions = (qc: QueryClient) =>
+  orgMut(qc, (v: { organizationId: string; invitationId: string }) =>
+    cancelOrganizationInvitation(v.organizationId, v.invitationId, once(), {
+      fallback: "Couldn't cancel the invitation. Try again.",
+    }),
+  );
 
 /** End somebody's membership of an organization. The server refuses removing its owner, in words. */
-export function removeOrganizationMemberMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    mutationFn: (variables: {
-      organizationId: string;
-      personId: string;
-    }): Promise<void> =>
-      removeOrganizationMember(
-        variables.organizationId,
-        variables.personId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: REMOVE_FALLBACK },
-      ),
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+export const removeOrganizationMemberMutationOptions = (qc: QueryClient) =>
+  orgMut(qc, (v: { organizationId: string; personId: string }) =>
+    removeOrganizationMember(v.organizationId, v.personId, once(), {
+      fallback: "Couldn't remove them. Try again.",
+    }),
+  );
 
 /**
  * Give a member of an organization another role. Which roles the person asking may give is the
@@ -161,9 +121,10 @@ export function removeOrganizationMemberMutationOptions(
  * Everything about organizations is read again, the list of the person's own included: the role
  * that changed can be theirs.
  */
-export function changeMemberRoleMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const changeMemberRoleMutationOptions = (qc: QueryClient) =>
+  orgMut(
+    qc,
+    async (v: {
       organizationId: string;
       personId: string;
       /** Only a role this app knows: one from `givableRoles`. */
@@ -171,16 +132,14 @@ export function changeMemberRoleMutationOptions(queryClient: QueryClient) {
     }): Promise<OrganizationMemberSummary> =>
       (
         await updateOrganizationMember(
-          variables.organizationId,
-          variables.personId,
-          { role: variables.role },
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: CHANGE_ROLE_FALLBACK },
+          v.organizationId,
+          v.personId,
+          { role: v.role },
+          once(),
+          { fallback: "Couldn't change their role. Try again." },
         )
       ).member,
-    onSuccess: () => invalidateOrganizations(queryClient),
-  });
-}
+  );
 
 /**
  * Leave an organization, as the person signed in.
@@ -197,12 +156,9 @@ export function leaveOrganizationMutationOptions(
 ) {
   return mutationOptions({
     mutationFn: (organizationId: string): Promise<void> =>
-      removeOrganizationMember(
-        organizationId,
-        "me",
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: LEAVE_FALLBACK },
-      ),
+      removeOrganizationMember(organizationId, "me", once(), {
+        fallback: "Couldn't leave the organization. Try again.",
+      }),
     onSuccess: async (_done, organizationId) => {
       const next = queryClient
         .getQueryData<OwnOrganizations | null>(organizationKeys.mine())
@@ -219,43 +175,5 @@ export function leaveOrganizationMutationOptions(
       }
       await invalidateOrganizations(queryClient);
     },
-  });
-}
-
-/**
- * Join the organization an invitation is for. The person keeps working where they were: switching
- * to it is the caller's next step. One that expired, was canceled or was already answered is
- * refused in the server's sentence.
- */
-export function acceptInvitationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (invitationId: string): Promise<OrganizationSummary> =>
-      (
-        await acceptInvitation(
-          invitationId,
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: ACCEPT_FALLBACK },
-        )
-      ).organization,
-    onSuccess: () => invalidateOrganizations(queryClient),
-    // A refusal means the invitation changed under the page (it expired, or was canceled or
-    // answered elsewhere), so it is read again: the row then says what it is now and offers
-    // nothing to press, beside the server's sentence.
-    onError: () => invalidateOrganizations(queryClient),
-  });
-}
-
-/** Turn an invitation down. It leaves the person's list. */
-export function declineInvitationMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (invitationId: string): Promise<void> =>
-      declineInvitation(
-        invitationId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: DECLINE_FALLBACK },
-      ),
-    onSuccess: () => invalidateOrganizations(queryClient),
-    // As for accepting: a refusal means the invitation is no longer what the row shows.
-    onError: () => invalidateOrganizations(queryClient),
   });
 }

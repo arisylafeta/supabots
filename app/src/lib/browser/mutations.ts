@@ -7,7 +7,7 @@ import type {
   RealBrowser,
   RealBrowserOpenResponse,
 } from "@openbot/shared/openbot-browser";
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   changePersonBrowserTabs,
   clearPersonBrowser,
@@ -15,19 +15,18 @@ import {
   navigatePersonBrowser,
   openPersonBrowser,
   recordInPersonBrowser,
-} from "@/lib/api/generated/browsers/browsers";
-import {
-  type ApiRequestOptions,
-  idempotencyKey,
-  organizationId,
-} from "@/lib/api/request";
+} from "@/lib/api/domains/browsers";
+import { invMut, once } from "@/lib/api/every-page";
+import { type ApiRequestOptions, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { computerKeys } from "@/lib/computers/queries";
 import { browserKeys } from "./queries";
 
-function invalidateBrowser(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: browserKeys.all });
-}
+const brMut = <V = void, R = unknown>(
+  qc: QueryClient,
+  fn: (v: V) => Promise<R>,
+  mode: "success" | "settled" = "success",
+) => invMut(qc, [browserKeys.all], fn, mode);
 
 /**
  * Opens the person's browser, or brings it forward when it is already open: a window on their desktop where a
@@ -37,15 +36,8 @@ function invalidateBrowser(queryClient: QueryClient) {
  * With a host-side computer it may instead be the person's own everyday Chrome or Edge (`opened`): brought forward when the
  * Recorder in it is connected, or showing the Recorder's store page for them to add it.
  */
-export function openBrowserMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: openBrowser,
-    onSuccess: () => invalidateBrowser(queryClient),
-  });
-}
-
-/** A key for this write alone, as every write to the person's browser carries. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
+export const openBrowserMutationOptions = (qc: QueryClient) =>
+  brMut(qc, openBrowser);
 
 function openBrowser(): Promise<BrowserOpenResponse | RealBrowserOpenResponse> {
   return openPersonBrowser(organizationId(), "me", once(), {
@@ -60,32 +52,25 @@ export type BrowserRecordingStart = {
   narrate?: boolean;
 };
 
-function startBrowserRecording(
-  variables: BrowserRecordingStart,
-): Promise<BrowserApiState> {
-  return recordInPersonBrowser(
+const startBrowserRecording = (
+  v: BrowserRecordingStart,
+): Promise<BrowserApiState> =>
+  recordInPersonBrowser(
     organizationId(),
     "me",
     {
       action: "start",
-      title: variables.title,
-      ...(variables.language ? { language: variables.language } : {}),
-      ...(variables.narrate !== undefined
-        ? { narrate: variables.narrate }
-        : {}),
+      title: v.title,
+      ...(v.language ? { language: v.language } : {}),
+      ...(v.narrate !== undefined ? { narrate: v.narrate } : {}),
     },
     once(),
     { fallback: "Couldn't start recording. Try again." },
   );
-}
 
 /** Starts recording the tab the person is on, named for the task. `language` is the one narration is heard in. */
-export function startBrowserRecordingMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: startBrowserRecording,
-    onSuccess: () => invalidateBrowser(queryClient),
-  });
-}
+export const startBrowserRecordingMutationOptions = (qc: QueryClient) =>
+  brMut(qc, startBrowserRecording);
 
 const REAL_BROWSER_NAMES: Record<RealBrowser, string> = {
   chrome: "Google Chrome",
@@ -114,13 +99,10 @@ export const RECORD_THERE =
  * Where Open brought forward the person's own everyday Chrome or Edge instead (`opened`), OpenBot cannot start the
  * Recorder in it: the person is told to press its button there.
  */
-export function openAndStartBrowserRecordingMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    mutationFn: async (
-      variables: BrowserRecordingStart,
-    ): Promise<BrowserApiState> => {
+export const openAndStartBrowserRecordingMutationOptions = (qc: QueryClient) =>
+  brMut(
+    qc,
+    async (variables: BrowserRecordingStart): Promise<BrowserApiState> => {
       const opened = await openBrowser();
       if ("opened" in opened)
         throw new Error(
@@ -130,13 +112,13 @@ export function openAndStartBrowserRecordingMutationOptions(
         );
       return startBrowserRecording(variables);
     },
-    onSettled: () => invalidateBrowser(queryClient),
-  });
-}
+    "settled",
+  );
 
-export function stopBrowserRecordingMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (): Promise<BrowserApiState> =>
+export const stopBrowserRecordingMutationOptions = (qc: QueryClient) =>
+  brMut(
+    qc,
+    (): Promise<BrowserApiState> =>
       recordInPersonBrowser(
         organizationId(),
         "me",
@@ -146,50 +128,43 @@ export function stopBrowserRecordingMutationOptions(queryClient: QueryClient) {
           fallback: "Couldn't stop recording. Try again.",
         },
       ),
-    onSuccess: () => invalidateBrowser(queryClient),
-  });
-}
+  );
 
 /** A new tab, or switching to or closing one, in the browser the page shows. */
-export function browserTabsMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (request: BrowserTabsRequest): Promise<BrowserApiState> =>
+export const browserTabsMutationOptions = (qc: QueryClient) =>
+  brMut(
+    qc,
+    (request: BrowserTabsRequest): Promise<BrowserApiState> =>
       changePersonBrowserTabs(organizationId(), "me", request, once(), {
         fallback: "Couldn't change the tabs. Try again.",
       }),
-    onSuccess: () => invalidateBrowser(queryClient),
-  });
-}
+  );
 
 /** An address typed into the address bar, or back, forward or reload, in the tab the person is on. */
-export function navigateBrowserMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (request: BrowserNavigateRequest): Promise<BrowserApiState> =>
+export const navigateBrowserMutationOptions = (qc: QueryClient) =>
+  brMut(
+    qc,
+    (request: BrowserNavigateRequest): Promise<BrowserApiState> =>
       navigatePersonBrowser(organizationId(), "me", request, once(), {
         fallback: "Couldn't open that page. Try again.",
       }),
-    onSuccess: () => invalidateBrowser(queryClient),
-  });
-}
+  );
 
 /**
  * Wipes the person's browser: cookies, saved passwords, history and site storage, which signs it out of everything. One
  * that was open opens again, fresh; the answer is the browser after it.
  */
-export function clearBrowserMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (): Promise<BrowserApiState> =>
+export const clearBrowserMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    // Settings > Computer lists the browser too, with whether it runs.
+    [browserKeys.all, computerKeys.fleet()],
+    (): Promise<BrowserApiState> =>
       clearPersonBrowser(organizationId(), "me", once(), {
         fallback: "Couldn't clear your browser. Try again.",
       }),
-    // Settings > Computer lists the browser too, with whether it runs.
-    onSettled: () =>
-      Promise.all([
-        invalidateBrowser(queryClient),
-        queryClient.invalidateQueries({ queryKey: computerKeys.fleet() }),
-      ]),
-  });
-}
+    "settled",
+  );
 
 type Unsent<T> = T extends unknown ? Omit<T, "sentAt"> : never;
 /** A narration post as the page makes it: `sentAt` is stamped as it leaves (`sendNarration`). */

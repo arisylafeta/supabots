@@ -3,13 +3,6 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { NOT_SHOWN } from "@openbot/shared/component-markers";
 import { z } from "zod";
-import { GALLERY as ACTIVITY } from "../../app/src/components/gallery/activity";
-import { GALLERY as CARDS } from "../../app/src/components/gallery/cards";
-import { GALLERY as CHARTS } from "../../app/src/components/gallery/charts";
-import { GALLERY as DECISIONS } from "../../app/src/components/gallery/decisions";
-import { GALLERY as FORM } from "../../app/src/components/gallery/form";
-import { GALLERY as QUOTE } from "../../app/src/components/gallery/quote";
-import { GALLERY as TABLE } from "../../app/src/components/gallery/table";
 import { type AuditEventInput, type AuditStore, auditSink } from "../src/audit";
 import {
   createHeadlessComponentTools,
@@ -20,19 +13,39 @@ import type {
   ComponentStore,
 } from "../src/components/store";
 
+type GalleryEntry = {
+  name: string;
+  kind?: string;
+  title: string;
+  description: string;
+  parameters: z.ZodType;
+  Component?: import("../../app/node_modules/@types/react").FunctionComponent<
+    Record<string, unknown>
+  >;
+  reads?: (args: Record<string, unknown>) => readonly string[];
+};
+
+async function loadGallery(file: string): Promise<readonly GalleryEntry[]> {
+  const mod: { GALLERY: readonly GalleryEntry[] } = await import(
+    join(import.meta.dir, "../../app/src/components/gallery", file)
+  );
+  return mod.GALLERY;
+}
+
 /**
  * The server's copy of each chart schema must be the app's, or a headless turn would record a call
  * the browser's renderer reads differently. Compared as JSON Schema, which is what the model is given.
  */
 /** Every gallery module. A new file under components/gallery must be added here. */
-const GALLERY = [
+const ACTIVITY = await loadGallery("activity.tsx");
+const GALLERY: readonly GalleryEntry[] = [
   ...ACTIVITY,
-  ...CARDS,
-  ...CHARTS,
-  ...DECISIONS,
-  ...FORM,
-  ...QUOTE,
-  ...TABLE,
+  ...(await loadGallery("cards.tsx")),
+  ...(await loadGallery("charts.tsx")),
+  ...(await loadGallery("decisions.tsx")),
+  ...(await loadGallery("form.tsx")),
+  ...(await loadGallery("quote.tsx")),
+  ...(await loadGallery("table.tsx")),
 ];
 
 describe("headless components mirror the compiled gallery", () => {

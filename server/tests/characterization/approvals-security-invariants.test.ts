@@ -354,7 +354,7 @@ describe("approvals invariants: TYPED_CREDENTIAL hand-off preservation", () => {
       expect(req?.reason).toContain("needs you to type it");
       const out = await decide({
         candidate: c,
-        messages: [{ id: "m1", role: "user", content: "Type my password." }],
+        messages: [{ role: "user", content: "Type my password." }],
         team: [tRule("allow")],
         personal: [pRule("allow", { kind: "credentials" })],
         conversation: [grantFor(c, { kind: "credentials" })],

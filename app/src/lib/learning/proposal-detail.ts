@@ -7,7 +7,7 @@ import type {
   LearningProposalDetail as ApiLearningProposalDetail,
   LearningEvidenceList,
   RecordingTitles,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 
 /** The most Insights one proposal shows evidence for. */
 export const MAX_INSIGHTS = 10;

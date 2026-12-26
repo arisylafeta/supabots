@@ -535,8 +535,12 @@ describe("channel routes", () => {
       },
     });
     const app = appFor(store);
-    app.onError((error, context) =>
-      context.json({ sentinel: error.message }, 599),
+    app.onError(
+      (error) =>
+        new Response(JSON.stringify({ sentinel: error.message }), {
+          status: 599,
+          headers: { "content-type": "application/json" },
+        }),
     );
 
     const response = await app.request("http://openbot.test/", {
@@ -1068,7 +1072,7 @@ describe("channel store integration", () => {
     const otherUserMiddleware: MiddlewareHandler<{
       Variables: AppVariables;
     }> = async (context, next) => {
-      context.set("actor", otherUser);
+      context.set("actor", { ...otherUser, email: "other@openbot.test" });
       await next();
     };
 

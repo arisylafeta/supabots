@@ -4,7 +4,6 @@ import {
 } from "@openbot/shared/recorder-extension";
 import {
   RECORDER_CONNECT_STATUS,
-  RECORDER_PAGE_MESSAGES,
   type RecorderConnectWait,
   type RecorderPageMessage,
   type RecorderPageResult,
@@ -190,20 +189,6 @@ export function connectRefusalSentence(
   return CONNECT_REFUSALS[error] ?? CONNECT_REFUSAL_FALLBACK;
 }
 
-/* THE RECORDER IN THE BROWSER OPENBOT IS OPEN IN (shared/recorder-page.ts). */
-
-/**
- * Whether this page can send a message to an extension at all. Chrome and Edge give a page `chrome.runtime.sendMessage`
- * only while an extension in them lists the page in its `externally_connectable`, as the Recorder lists every site, and
- * give it to a page already open the moment such an extension is added (both proven in Chrome 156, Edge 155 and
- * Chromium 151). So in a Chrome with no such extension there is no `sendMessage`, and that is not the same as a browser
- * that cannot hold the Recorder. Never in WebView2, OpenBot Desktop's own app window on Windows.
- */
-export function canMessageExtensions(): boolean {
-  const chrome = chromeOf();
-  return chrome?.webview === undefined && !!chrome?.runtime?.sendMessage;
-}
-
 export type RecorderStore = "chrome" | "edge";
 
 type UserAgentData = { brands?: { brand: string }[]; mobile?: boolean };
@@ -225,8 +210,6 @@ export function recorderStoreHere(): RecorderStore | null {
   if (brands.includes("Google Chrome")) return "chrome";
   return null;
 }
-
-type ConnectedPageState = Extract<RecorderPageState, { connected: true }>;
 
 /** The Recorder's answer to `openbot.state`, checked against the contract's type before anything reads it. */
 const pageStateSchema = z.union([
@@ -254,36 +237,6 @@ const pageResultSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string() }),
 ]) satisfies z.ZodType<RecorderPageResult>;
 
-/**
- * The Recorder in the browser OpenBot is open in, as the Browser button sees it:
- * - `connected`: it is connected to this OpenBot, and `state` is what it is doing.
- * - `unconnected`: it is here, and connected to no OpenBot or another one.
- * - `older`: a Recorder from before `openbot.state` (it refuses the message), which OpenBot cannot drive from here.
- * - `absent`: this is Chrome or Edge, the Recorder is not in it, and `page` is its store page there.
- * - `unreachable`: this page cannot reach an extension, or the Recorder has no store page yet for this browser.
- */
-export type RecorderHere =
-  | { kind: "connected"; id: string; state: ConnectedPageState }
-  | { kind: "unconnected"; id: string }
-  | { kind: "older"; id: string }
-  | { kind: "absent"; store: RecorderStore; page: string }
-  | { kind: "unreachable" };
-
-/** The extension's answer, or `undefined` when it did not answer in `timeoutMs`. */
-function askWithin(
-  id: string,
-  message: unknown,
-  timeoutMs: number,
-): Promise<unknown> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), timeoutMs);
-    void ask(id, message).then((answer) => {
-      clearTimeout(timer);
-      resolve(answer);
-    });
-  });
-}
-
 /** Where the person adds the Recorder to the browser this page is open in: its store there and its page in that store,
  * or null where it has no published store page (another browser, or a store it is not in yet). */
 export function recorderStorePageHere(): {
@@ -293,44 +246,6 @@ export function recorderStorePageHere(): {
   const store = recorderStoreHere();
   const id = store ? RECORDER_STORE_IDS[store] : undefined;
   return store && id ? { store, page: recorderStorePage(store, id) } : null;
-}
-
-/** Where the person adds the Recorder to this browser, while its store page there is published. */
-function absentHere(): RecorderHere {
-  const here = recorderStorePageHere();
-  return here ? { kind: "absent", ...here } : { kind: "unreachable" };
-}
-
-/**
- * Asks each of `ids` (the Recorder ids this OpenBot trusts) what it is doing, with `openbot.state`. The Recorder
- * answers only the OpenBot it is connected to with its state, judged by the origin the browser reports for this page,
- * and every other page with `connected: false`. A copy connected here wins over one that is not.
- */
-export async function findRecorderHere(
-  ids: readonly string[],
-  timeoutMs: number = DEFAULT_DETECT_TIMEOUT_MS,
-): Promise<RecorderHere> {
-  if (!canMessageExtensions()) return absentHere();
-  const answers = await Promise.all(
-    ids.map(async (id) => ({
-      id,
-      answer: await askWithin(
-        id,
-        { type: RECORDER_PAGE_MESSAGES.state } satisfies RecorderPageMessage,
-        timeoutMs,
-      ),
-    })),
-  );
-  let found: RecorderHere | null = null;
-  for (const { id, answer } of answers) {
-    if (answer === undefined) continue;
-    const state = pageStateSchema.safeParse(answer);
-    if (state.success && state.data.connected)
-      return { kind: "connected", id, state: state.data };
-    if (state.success) found = { kind: "unconnected", id };
-    else found ??= { kind: "older", id };
-  }
-  return found ?? absentHere();
 }
 
 /**

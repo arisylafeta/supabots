@@ -290,7 +290,7 @@ describe("Web-native Model Provider OAuth — Google Gemini", () => {
 
   test("full PKCE start -> callback -> encrypted vault storage -> popup HTML -> status -> disconnect", async () => {
     let capturedTokenBody: URLSearchParams | null = null;
-    let revokedToken: string | null = null;
+    const googleCap: { revokedToken: string | null } = { revokedToken: null };
     const clock = 1_700_000_000_000;
 
     const h = buildTestHarness({
@@ -315,7 +315,7 @@ describe("Web-native Model Provider OAuth — Google Gemini", () => {
         }
         if (url === "https://oauth2.googleapis.com/revoke") {
           const params = new URLSearchParams(String(init?.body ?? ""));
-          revokedToken = params.get("token");
+          googleCap.revokedToken = params.get("token");
           return new Response(null, { status: 200 });
         }
         throw new Error(`Unexpected fetch: ${url}`);
@@ -455,7 +455,7 @@ describe("Web-native Model Provider OAuth — Google Gemini", () => {
       headers: { [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE },
     });
     expect(delRes.status).toBe(200);
-    expect(revokedToken).toBe("1//super-secret-refresh-token");
+    expect(googleCap.revokedToken).toBe("1//super-secret-refresh-token");
     expect(h.rows[0]?.revokedAt).not.toBeNull();
     expect(await h.service.resolveAccessToken("google")).toBeNull();
   });
@@ -677,12 +677,14 @@ describe("Web-native Model Provider OAuth — Google Gemini", () => {
 
 describe("Web-native Model Provider OAuth — OpenRouter PKCE (zero secret)", () => {
   test("completes 1-click PKCE popup flow and resolves minted API key", async () => {
-    let capturedBody: Record<string, unknown> | null = null;
+    const openrouterCap: { body: Record<string, unknown> | null } = {
+      body: null,
+    };
     const h = buildTestHarness({
       env: {}, // Zero client secret needed!
       fetch: async (input, init) => {
         expect(String(input)).toBe("https://openrouter.ai/api/v1/auth/keys");
-        capturedBody = JSON.parse(String(init?.body ?? "{}"));
+        openrouterCap.body = JSON.parse(String(init?.body ?? "{}"));
         return Response.json({ key: "sk-or-v1-minted-key-999" });
       },
     });
@@ -710,8 +712,8 @@ describe("Web-native Model Provider OAuth — OpenRouter PKCE (zero secret)", ()
       `/api/providers/oauth/openrouter/callback?state=${encodeURIComponent(state)}&code=or-code-123`,
     );
     expect(cbRes.status).toBe(200);
-    expect(capturedBody?.code).toBe("or-code-123");
-    expect(pkceChallengeS256(String(capturedBody?.code_verifier))).toBe(
+    expect(openrouterCap.body?.code).toBe("or-code-123");
+    expect(pkceChallengeS256(String(openrouterCap.body?.code_verifier))).toBe(
       challenge,
     );
 
@@ -821,7 +823,7 @@ describe("Pi OAuth Relay Pipe — GitHub Copilot, OpenAI Codex, Anthropic", () =
   });
 
   test("openai-codex and anthropic manual-code relay resolves onManualCodeInput and aborts cleanly on cancel", async () => {
-    let codexReceivedInput: string | null = null;
+    const codexCap: { input: string | null } = { input: null };
     let anthropicAborted = false;
 
     const fakeCodex: OAuthProviderInterface = {
@@ -834,7 +836,7 @@ describe("Pi OAuth Relay Pipe — GitHub Copilot, OpenAI Codex, Anthropic", () =
           instructions: "Paste redirect URL",
         });
         const pasted = await callbacks.onManualCodeInput!();
-        codexReceivedInput = pasted;
+        codexCap.input = pasted;
         return {
           refresh: "codex-refresh-1",
           access: "codex-access-1",
@@ -912,7 +914,7 @@ describe("Pi OAuth Relay Pipe — GitHub Copilot, OpenAI Codex, Anthropic", () =
     expect(((await submitRes.json()) as { status: string }).status).toBe(
       "connected",
     );
-    expect(codexReceivedInput).toBe(
+    expect(codexCap.input).toBe(
       "http://localhost:1455/auth/callback?code=codex_123&state=xyz",
     );
     expect(

@@ -20,202 +20,196 @@ import {
   usableDeltaY,
 } from "./route-context";
 
-/**
- * Registers status, screenshot, read, navigation, snapshot, and browser acting routes.
- */
+type ActFn = Parameters<typeof act>[2];
+type Body = Record<string, unknown> | null;
+
+/** Saves a page-frame screenshot after a navigation when `toolCallId` and `pageFrames` are present. */
+export async function keepComputerFrame(
+  gateway: ComputerGateway,
+  pageFrames: PageFrameStore | undefined,
+  seat: ComputerSeat,
+  toolCallId: string,
+  url: string,
+  title: string,
+) {
+  if (!pageFrames || !toolCallId) return;
+  try {
+    if ((await gateway.status(seat)).state !== "ready") return;
+    const shot = await gateway.screenshot(seat);
+    if (!frameIsOfThisPage(shot.url, url, gateway.provider.isolation).ok)
+      return;
+    await pageFrames.save({
+      computerId: seatText(seat),
+      toolCallId,
+      url,
+      title,
+      frame: shot.base64,
+    });
+  } catch (error) {
+    console.warn(
+      `[computer] could not keep a frame of ${url}:`,
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
+/** Shared acting handlers used by both v1 `/api/computer/*` and v2 `/computers/*`. */
+export function computerActionOps(gateway: ComputerGateway) {
+  return {
+    click: ((seat, actor, body, signal) => {
+      const ref = asRef(body);
+      return ref ? gateway.click(seat, actor, ref, signal) : badRef;
+    }) satisfies ActFn,
+    type: ((seat, actor, body, signal) => {
+      const ref = asRef(body);
+      if (!ref) return badRef;
+      if (typeof body?.text !== "string")
+        return { error: "The text to enter is required." };
+      return gateway.type(
+        seat,
+        actor,
+        { ...ref, text: body.text, submit: body?.submit === true },
+        signal,
+      );
+    }) satisfies ActFn,
+    key: ((seat, actor, body, signal) => {
+      if (typeof body?.key !== "string" || !body.key)
+        return { error: "A key name is required, such as Enter or Tab." };
+      return gateway.key(
+        seat,
+        actor,
+        { key: body.key, ...(asRef(body) ?? {}) },
+        signal,
+      );
+    }) satisfies ActFn,
+    scroll: ((seat, actor, body) =>
+      usableDeltaY(body?.deltaY)
+        ? gateway.scroll(
+            seat,
+            actor,
+            typeof body?.deltaY === "number" ? { deltaY: body.deltaY } : {},
+          )
+        : badDeltaY) satisfies ActFn,
+  };
+}
+
+/** Shared human-input validator used by both v1 and v2 computer routes. */
+export function validateHumanInput(
+  kind: string,
+  body: Body,
+):
+  | { ok: true; input: Parameters<ComputerGateway["humanInput"]>[1] }
+  | { ok: false; error: string } {
+  if (
+    kind !== "click" &&
+    kind !== "type" &&
+    kind !== "key" &&
+    kind !== "scroll"
+  ) {
+    return { ok: false, error: "Unknown input." };
+  }
+  if (
+    kind === "click" &&
+    (typeof body?.x !== "number" ||
+      !Number.isFinite(body.x) ||
+      typeof body?.y !== "number" ||
+      !Number.isFinite(body.y))
+  ) {
+    return { ok: false, error: "A click needs numeric x and y coordinates." };
+  }
+  if (kind === "type" && typeof body?.text !== "string")
+    return { ok: false, error: "The text to enter is required." };
+  if (kind === "key" && (typeof body?.key !== "string" || !body.key))
+    return {
+      ok: false,
+      error: "A key name is required, such as Enter or Tab.",
+    };
+  if (kind === "scroll" && !usableDeltaY(body?.deltaY))
+    return { ok: false, error: badDeltaY.error };
+  return {
+    ok: true,
+    input: {
+      ...(body ?? {}),
+      kind,
+    } as Parameters<ComputerGateway["humanInput"]>[1],
+  };
+}
+
 export function registerActionRoutes(
   routes: Hono<{ Variables: AppVariables }>,
   gateway: ComputerGateway,
   pageFrames?: PageFrameStore,
 ) {
-  routes.get("/:botId/status", async (context) => {
-    return context.json(await gateway.status(await seatOf(gateway, context)));
-  });
-
-  /**
-   * The frame a watcher polls for, and never the thing that wakes a computer.
-   *
-   * `screenshot` goes through `locate`, and `locate` resumes a suspended computer and waits for it.
-   * So the status is asked first, which reads the provider's own record and touches nothing. A
-   * computer that is not ready answers 200 with `ready: false` and its state.
-   */
-  routes.get("/:botId/screenshot", async (context) => {
+  const ops = computerActionOps(gateway);
+  routes.get("/:botId/status", async (c) =>
+    c.json(await gateway.status(await seatOf(gateway, c))),
+  );
+  routes.get("/:botId/screenshot", async (c) => {
     try {
-      const seat = await seatOf(gateway, context);
+      const seat = await seatOf(gateway, c);
       const status = await gateway.status(seat);
       if (status.state !== "ready") {
-        return context.json({
+        return c.json({
           ready: false,
           state: status.state,
           ...(status.reason ? { reason: status.reason } : {}),
         });
       }
-      return context.json(await gateway.screenshot(seat));
+      return c.json(await gateway.screenshot(seat));
     } catch (error) {
-      return context.json(errorBody(error), statusFor(error));
+      return c.json(errorBody(error), statusFor(error));
     }
   });
-
-  routes.get("/:botId/read", async (context) => {
+  routes.get("/:botId/read", async (c) => {
     try {
-      return context.json(await gateway.read(await seatOf(gateway, context)));
+      return c.json(await gateway.read(await seatOf(gateway, c)));
     } catch (error) {
-      return context.json(errorBody(error), statusFor(error));
+      return c.json(errorBody(error), statusFor(error));
     }
   });
-
-  /**
-   * Photograph the page this turn just opened.
-   * Awaited rather than left running, checked against the page the navigation reported, and never fatal.
-   */
-  async function keepFrameOf(
-    seat: ComputerSeat,
-    toolCallId: string,
-    url: string,
-    title: string,
-  ) {
-    if (!pageFrames) return;
-    if (!toolCallId) {
-      console.warn(
-        `[computer] not keeping a frame of ${url}: the caller did not say which turn it was for.`,
-      );
-      return;
-    }
-    try {
-      const status = await gateway.status(seat);
-      if (status.state !== "ready") {
-        console.warn(
-          `[computer] not keeping a frame for ${toolCallId}: the computer is ${status.state}, and photographing it would wake it.`,
-        );
-        return;
-      }
-      const shot = await gateway.screenshot(seat);
-      const verdict = frameIsOfThisPage(
-        shot.url,
-        url,
-        gateway.provider.isolation,
-      );
-      if (!verdict.ok) {
-        console.warn(
-          `[computer] not keeping a frame for ${toolCallId}: ${verdict.why} rather than ${url}.`,
-        );
-        return;
-      }
-      await pageFrames.save({
-        // Filed under the seat, so one person's pictures are never another's on the same Bot.
-        computerId: seatText(seat),
-        toolCallId,
-        url,
-        title,
-        frame: shot.base64,
-      });
-    } catch (error) {
-      console.warn(
-        `[computer] could not keep a frame of ${url}:`,
-        error instanceof Error ? error.message : error,
-      );
-    }
-  }
-
-  routes.post("/:botId/navigate", async (context) => {
-    const body = (await context.req.json().catch(() => null)) as {
+  routes.post("/:botId/navigate", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
       url?: unknown;
       toolCallId?: unknown;
     } | null;
-    if (typeof body?.url !== "string" || !body.url.trim()) {
-      return context.json({ error: "A web address is required." }, 400);
-    }
+    if (typeof body?.url !== "string" || !body.url.trim())
+      return c.json({ error: "A web address is required." }, 400);
     const toolCallId =
       typeof body.toolCallId === "string" ? body.toolCallId : "";
-
     try {
-      const seat = await seatOf(gateway, context);
+      const seat = await seatOf(gateway, c);
       const result = await gateway.navigate(
         seat,
-        actorOf(context.var.actor),
+        actorOf(c.var.actor),
         body.url.trim(),
         toolCallId || undefined,
       );
-      await keepFrameOf(seat, toolCallId, result.url, result.title);
-      return context.json(result);
+      await keepComputerFrame(
+        gateway,
+        pageFrames,
+        seat,
+        toolCallId,
+        result.url,
+        result.title,
+      );
+      return c.json(result);
     } catch (error) {
-      if (error instanceof ActionRefusedError) {
-        return context.json({ error: error.message, rule: error.rule }, 403);
-      }
-      if (error instanceof NavigationRefusedError) {
-        return context.json({ error: error.message }, 403);
-      }
-      return context.json(errorBody(error), statusFor(error));
+      if (error instanceof ActionRefusedError)
+        return c.json({ error: error.message, rule: error.rule }, 403);
+      if (error instanceof NavigationRefusedError)
+        return c.json({ error: error.message }, 403);
+      return c.json(errorBody(error), statusFor(error));
     }
   });
-
-  routes.post("/:botId/snapshot", async (context) => {
+  routes.post("/:botId/snapshot", async (c) => {
     try {
-      return context.json(
-        await gateway.snapshot(await seatOf(gateway, context)),
-      );
+      return c.json(await gateway.snapshot(await seatOf(gateway, c)));
     } catch (error) {
-      return context.json(errorBody(error), statusFor(error));
+      return c.json(errorBody(error), statusFor(error));
     }
   });
-
-  /**
-   * The acting routes.
-   * Each one hands the gateway the Bot, the actor and the input, and does no checking
-   * of its own beyond the shape of the request. Where a decision gets made is a single place.
-   */
-  routes.post("/:botId/click", (context) =>
-    act(context, gateway.seatFor, (seat, actor, body, signal) => {
-      const ref = asRef(body);
-      if (!ref) return badRef;
-      return gateway.click(seat, actor, ref, signal);
-    }),
-  );
-
-  routes.post("/:botId/type", (context) =>
-    act(context, gateway.seatFor, (seat, actor, body, signal) => {
-      const ref = asRef(body);
-      if (!ref) return badRef;
-      if (typeof body?.text !== "string") {
-        return { error: "The text to enter is required." };
-      }
-      return gateway.type(
-        seat,
-        actor,
-        {
-          ...ref,
-          text: body.text,
-          submit: body?.submit === true,
-        },
-        signal,
-      );
-    }),
-  );
-
-  routes.post("/:botId/key", (context) =>
-    act(context, gateway.seatFor, (seat, actor, body, signal) => {
-      if (typeof body?.key !== "string" || !body.key) {
-        return { error: "A key name is required, such as Enter or Tab." };
-      }
-      const ref = asRef(body);
-      return gateway.key(
-        seat,
-        actor,
-        {
-          key: body.key,
-          ...(ref ?? {}),
-        },
-        signal,
-      );
-    }),
-  );
-
-  routes.post("/:botId/scroll", (context) =>
-    act(context, gateway.seatFor, (seat, actor, body) => {
-      if (!usableDeltaY(body?.deltaY)) return badDeltaY;
-      return gateway.scroll(seat, actor, {
-        ...(typeof body?.deltaY === "number" ? { deltaY: body.deltaY } : {}),
-      });
-    }),
-  );
+  routes.post("/:botId/click", (c) => act(c, gateway.seatFor, ops.click));
+  routes.post("/:botId/type", (c) => act(c, gateway.seatFor, ops.type));
+  routes.post("/:botId/key", (c) => act(c, gateway.seatFor, ops.key));
+  routes.post("/:botId/scroll", (c) => act(c, gateway.seatFor, ops.scroll));
 }

@@ -24,10 +24,8 @@
     "test": "bun test",
     "typecheck": "bun run --filter '*' typecheck",
     "typecheck:tests": "bun scripts/typecheck-tests.ts",
-    "api:lint": "REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true redocly lint",
-    "api:bundle": "REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_UPDATE_NOTICE=true redocly bundle api/openapi/common.yaml -o api/openapi.yaml --component-renaming-conflicts-severity error",
-    "api:generate": "bun run api:bundle && orval --config app/orval.config.ts && orval --config mobile/orval.config.ts && orval --config extension/orval.config.ts",
-    "api:live:diff": "bun api/asyncapi-diff.ts",
+    "api:openapi": "bun scripts/openapi.ts --write",
+    "api:openapi:diff": "bun scripts/openapi.ts --diff",
     "test:ci": "bun scripts/test-ci.ts",
     "test:server:sharded": "bun scripts/test-server-sharded.ts",
     "test:mutations": "bun scripts/mutation-register.ts",
@@ -51,9 +49,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.10",
     "@noble/curves": "2.4.0",
-    "@redocly/cli": "2.72.1",
     "@types/bun": "^1.3.3",
-    "orval": "8.45.0",
     "playwright-core": "1.62.1",
     "typescript": "^5.9.3",
     "yaml": "^2.9.0"

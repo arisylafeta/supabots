@@ -1,4 +1,4 @@
-import { translateNetworkPolicy } from "@/lib/api/generated/network-policies/network-policies";
+import { translateNetworkPolicy } from "@/lib/api/domains/governance";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { EgressRule } from "./queries";
 

@@ -4,11 +4,6 @@ import {
   queryOptions,
 } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
-import type {
-  TeamBotAudience,
-  TeamBotConsentAnswerDecision,
-  TeamBot as TeamBotModel,
-} from "@/lib/api/generated/model";
 import {
   answerTeamBotConsent,
   assignTeamBot,
@@ -17,8 +12,14 @@ import {
   publishTeamBot,
   unassignTeamBot,
   unpublishTeamBot,
-} from "@/lib/api/generated/team-bots/team-bots";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/enterprise";
+import { allPages, invMut, once } from "@/lib/api/every-page";
+import type {
+  TeamBotAudience,
+  TeamBotConsentAnswerDecision,
+  TeamBot as TeamBotModel,
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { sharedUseKeys } from "@/lib/plugins/shared-use";
 
 /**
@@ -26,55 +27,36 @@ import { sharedUseKeys } from "@/lib/plugins/shared-use";
  * `groups`, `assignedGroups`) is there only for its owner and admins.
  */
 export type TeamBot = TeamBotModel;
-
 export const teamBotKeys = { all: ["team-bots"] as const };
 
-/** A fresh key for each write a person asks for, as `once` in lib/agents/mutations.ts. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
-/**
- * Every Team Bot this person may use or manages, page by page to the end. A repeated cursor ends
- * the list, as `everyBot` in lib/agents/queries.ts does.
- */
-async function everyTeamBot(): Promise<TeamBot[]> {
-  const teamBots: TeamBot[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await listTeamBots(
-      organizationId(),
-      { limit: 100, ...(cursor ? { cursor } : {}) },
-      { fallback: "Team Bots could not be loaded." },
-    );
-    teamBots.push(...page.teamBots);
-    if (cursor) seen.add(cursor);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor && !seen.has(cursor));
-  return teamBots;
-}
-
-export function teamBotsQueryOptions() {
-  return queryOptions({
+export const teamBotsQueryOptions = () =>
+  queryOptions({
     queryKey: teamBotKeys.all,
-    queryFn: (): Promise<TeamBot[]> => everyTeamBot(),
+    queryFn: (): Promise<TeamBot[]> =>
+      allPages("teamBots", (p) =>
+        listTeamBots(organizationId(), p, {
+          fallback: "Team Bots could not be loaded.",
+        }),
+      ),
   });
-}
 
 /** Where a teammate starts a private chat with a Team Bot; what "Copy link" copies. */
-export function teamBotLink(botId: string, origin = window.location.origin) {
-  return `${origin}/channel/new?agent=${encodeURIComponent(botId)}`;
-}
+export const teamBotLink = (botId: string, origin = window.location.origin) =>
+  `${origin}/channel/new?agent=${encodeURIComponent(botId)}`;
 
 /** Any change to who can see a Bot changes the roster too. */
-const refresh = (queryClient: QueryClient) =>
-  Promise.all([
-    queryClient.invalidateQueries({ queryKey: teamBotKeys.all }),
-    queryClient.invalidateQueries({ queryKey: agentKeys.all }),
-  ]);
+const REFRESH = [teamBotKeys.all, agentKeys.all] as const;
 
-export function publishTeamBotMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: {
+export const publishTeamBotMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    /* Publishing can widen who reaches a shared app, so the request inbox may now hold a
+     * fresh one (or SharedAppNotice's own query may need to drop a request it just resolved). */
+    [...REFRESH, sharedUseKeys.requests()],
+    async ({
+      botId,
+      ...publication
+    }: {
       botId: string;
       audience: TeamBotAudience;
       emails: string[];
@@ -83,52 +65,45 @@ export function publishTeamBotMutationOptions(queryClient: QueryClient) {
       /** The teams to publish to, by each team's id. */
       teams: string[];
     }) => {
-      const { botId, ...publication } = input;
       await publishTeamBot(organizationId(), botId, publication, once(), {
         fallback: "The Bot could not be published.",
       });
     },
-    /* Publishing can widen who reaches a shared app, so the request inbox may now hold a
-     * fresh one (or SharedAppNotice's own query may need to drop a request it just resolved). */
-    onSettled: () =>
-      Promise.all([
-        refresh(queryClient),
-        queryClient.invalidateQueries({ queryKey: sharedUseKeys.requests() }),
-      ]),
-  });
-}
+    "settled",
+  );
 
-export function unpublishTeamBotMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (botId: string) => {
+export const unpublishTeamBotMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    REFRESH,
+    async (botId: string) => {
       await unpublishTeamBot(organizationId(), botId, once(), {
         fallback: "The Bot could not be unpublished.",
       });
     },
-    onSettled: () => refresh(queryClient),
-  });
-}
+    "settled",
+  );
 
-export function assignTeamBotMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: {
-      botId: string;
-      group: string;
-      remove?: boolean;
-    }) => {
-      const write = input.remove ? unassignTeamBot : assignTeamBot;
-      await write(organizationId(), input.botId, input.group, once(), {
-        fallback: "The assignment could not be saved.",
-      });
+export const assignTeamBotMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    REFRESH,
+    async (input: { botId: string; group: string; remove?: boolean }) => {
+      await (input.remove ? unassignTeamBot : assignTeamBot)(
+        organizationId(),
+        input.botId,
+        input.group,
+        once(),
+        { fallback: "The assignment could not be saved." },
+      );
     },
-    onSettled: () => refresh(queryClient),
-  });
-}
+    "settled",
+  );
 
 export type TeamBotConsentDecision = TeamBotConsentAnswerDecision;
 
-export function teamBotConsentMutationOptions() {
-  return mutationOptions({
+export const teamBotConsentMutationOptions = () =>
+  mutationOptions({
     mutationFn: async (input: {
       botId: string;
       serverId: string;
@@ -143,17 +118,15 @@ export function teamBotConsentMutationOptions() {
       );
     },
   });
-}
 
-export function clearTeamBotConsentsMutationOptions() {
-  return mutationOptions({
+export const clearTeamBotConsentsMutationOptions = () =>
+  mutationOptions({
     mutationFn: async () => {
       await clearTeamBotConsents(organizationId(), "me", once(), {
         fallback: "Your connector preferences could not be cleared.",
       });
     },
   });
-}
 
 /** Mirrors `TEAM_BOT_CONSENT_MARKER` in server/src/team-bots/team-bots.ts. */
 export const TEAM_BOT_CONSENT_MARKER = "[team-bot-consent]";

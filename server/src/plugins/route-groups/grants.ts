@@ -1,290 +1,92 @@
-import { z } from "zod";
-import { PERSON_INITIATOR } from "../../audit";
-import { approveOwnersSharedUse } from "../owner-grants";
+import { PERSON_INITIATOR } from "../../audit/events";
+import { sendDirectOutcome } from "../direct-context";
+import { createDirectPluginGrantsService } from "../direct-grants";
 import {
   CatalogueEntryUnknownError,
   isDeploymentFault,
   PluginRefusedError,
 } from "../store";
 import type { PluginRouteContext } from "./context";
-import {
-  asGrantKind,
-  createGrantRefusalHelpers,
-  sharedGrantApproval,
-} from "./grants-policy";
+import { sharedGrantApproval } from "./grants-policy";
 
 export { sharedGrantApproval };
 
+/** Granting/revoking tools and calling tools — delegates to Layer 2 `direct-grants`. */
 export function mountGrantRoutes(ctx: PluginRouteContext) {
-  const {
-    routes,
-    store,
-    requireUser,
-    canUseBot,
-    shared,
-    actorEmail,
-    skillActor,
-  } = ctx;
-  const { enablementRefusal, revokeRefusal } = createGrantRefusalHelpers(ctx);
+  const { routes, store, requireUser, canUseBot } = ctx;
+  const service = createDirectPluginGrantsService(ctx);
 
   routes.post("/grants", requireUser, async (context) => {
     const body = (await context.req.json().catch(() => null)) as {
-      kind?: unknown;
+      kind?: string;
       ref?: string;
       agentId?: string;
       approval?: unknown;
     } | null;
-    const kind = asGrantKind(body?.kind);
-    if (
-      !kind ||
-      typeof body?.ref !== "string" ||
-      !body.ref.trim() ||
-      typeof body.agentId !== "string" ||
-      !body.agentId.trim()
-    ) {
+    if (!body?.kind || !body.ref?.trim() || !body.agentId?.trim()) {
       return context.json(
-        { error: "A kind, a ref and a Bot are required." },
+        { error: "A kind (mcp or skill), ref and Bot are required." },
         400,
       );
     }
-    const grantRef = body.ref.trim();
-    const grantAgentId = body.agentId.trim();
-    const refusal = await enablementRefusal(
+    return sendDirectOutcome(
       context,
-      kind,
-      grantRef,
-      grantAgentId,
-      "grant",
+      await service.grantOne(context.var.actor, {
+        kind: body.kind,
+        ref: body.ref,
+        agentId: body.agentId,
+        approval: body.approval,
+      }),
     );
-    if (refusal) return context.json({ error: refusal }, 403);
-    const asOwner = kind === "mcp" && !skillActor(context).isAdmin;
-    const decided =
-      kind === "mcp" && !asOwner
-        ? await sharedGrantApproval(
-            { store, shared },
-            grantRef,
-            grantAgentId,
-            body?.approval,
-          )
-        : null;
-    if (decided === "unreadable") {
-      return context.json(
-        { error: "That approval is not one this deployment can read." },
-        400,
-      );
-    }
-    await store.grant(
-      kind,
-      grantRef,
-      grantAgentId,
-      actorEmail(context),
-      asOwner ? "owner" : "admin",
-    );
-    if (decided?.approval && shared) {
-      await shared.use.setApproval({
-        botId: grantAgentId,
-        serverId: decided.appId,
-        approval: decided.approval,
-        by: context.var.actor.id,
-      });
-    }
-    if (asOwner && shared) {
-      await approveOwnersSharedUse(store, shared.use, {
-        botId: grantAgentId,
-        serverId: grantRef.split("/")[0] ?? "",
-        ownerId: context.var.actor.id,
-      });
-    }
-    return context.json({ ok: true });
   });
 
   routes.delete("/grants", requireUser, async (context) => {
-    const kind = asGrantKind(context.req.query("kind"));
-    const ref = context.req.query("ref");
-    const agentId = context.req.query("agentId");
-    if (
-      !kind ||
-      typeof ref !== "string" ||
-      !ref.trim() ||
-      typeof agentId !== "string" ||
-      !agentId.trim()
-    ) {
+    const body = (await context.req.json().catch(() => null)) as {
+      kind?: string;
+      ref?: string;
+      agentId?: string;
+    } | null;
+    if (!body?.kind || !body.ref?.trim() || !body.agentId?.trim()) {
       return context.json(
-        { error: "A kind, a ref and a Bot are required." },
+        { error: "A kind (mcp or skill), ref and Bot are required." },
         400,
       );
     }
-    const trimmedRef = ref.trim();
-    const trimmedAgentId = agentId.trim();
-    const refusal = await revokeRefusal(
+    return sendDirectOutcome(
       context,
-      kind,
-      trimmedRef,
-      trimmedAgentId,
+      await service.revokeOne(context.var.actor, {
+        kind: body.kind,
+        ref: body.ref,
+        agentId: body.agentId,
+      }),
+      { ok: true },
     );
-    if (refusal) return context.json({ error: refusal }, 403);
-    if (kind === "mcp" && !skillActor(context).isAdmin) {
-      await store.revokeOwnerGrant(
-        trimmedRef,
-        trimmedAgentId,
-        actorEmail(context),
-      );
-    } else {
-      await store.revoke(kind, trimmedRef, trimmedAgentId, actorEmail(context));
-    }
-    return context.json({ ok: true });
-  });
-
-  const refList = z.array(z.string().trim().min(1).max(300)).max(2000);
-  const changeInput = z.strictObject({
-    add: refList,
-    remove: refList,
-    authoring: z
-      .strictObject({
-        source: z.literal("english"),
-        text: z.string().trim().min(1).max(2000),
-      })
-      .optional(),
-    approval: z.unknown().optional(),
   });
 
   routes.post(
     "/for/:agentId/apps/:app/grants",
     requireUser,
     async (context) => {
-      const agentId = context.req.param("agentId");
-      const app = context.req.param("app");
-      const parsed = changeInput.safeParse(
+      const res = await service.batchUpdate(
+        context.var.actor,
+        context.req.param("agentId"),
+        context.req.param("app"),
         await context.req.json().catch(() => null),
       );
-      if (!parsed.success) {
-        return context.json(
-          {
-            error:
-              "Send the actions to turn on and off as add and remove, each a list of refs.",
-          },
-          400,
-        );
-      }
-      const add = [...new Set(parsed.data.add)];
-      const remove = [...new Set(parsed.data.remove)];
-      if (add.length + remove.length === 0) {
-        return context.json({ error: "There's nothing to change." }, 400);
-      }
-      const foreign = [...add, ...remove].find(
-        (ref) => !ref.startsWith(`${app}/`),
+      return sendDirectOutcome(
+        context,
+        res,
+        res.ok ? { ok: true, ...res.data } : undefined,
       );
-      if (foreign) {
-        return context.json(
-          { error: `${foreign} isn't one of ${app}'s actions.` },
-          400,
-        );
-      }
-      if (add.some((ref) => remove.includes(ref))) {
-        return context.json(
-          { error: "An action can't be turned on and off in one change." },
-          400,
-        );
-      }
-      const problems: { ref: string; error: string }[] = [];
-      for (const ref of add) {
-        const refusal = await enablementRefusal(
-          context,
-          "mcp",
-          ref,
-          agentId,
-          "grant",
-        );
-        if (refusal) problems.push({ ref, error: refusal });
-      }
-      for (const ref of remove) {
-        const refusal = await revokeRefusal(context, "mcp", ref, agentId);
-        if (refusal) problems.push({ ref, error: refusal });
-      }
-      if (problems.length > 0) {
-        return context.json({ error: problems[0]?.error ?? "", problems }, 403);
-      }
-      if (add.length > 0) {
-        const offered = new Set(
-          (await store.appTools(app)).map((tool) => tool.ref),
-        );
-        const unknown = add.filter((ref) => !offered.has(ref));
-        if (unknown.length > 0) {
-          return context.json(
-            {
-              error: `${unknown.join(", ")} ${unknown.length === 1 ? "isn't an action" : "aren't actions"} this app offers now.`,
-              problems: unknown.map((ref) => ({
-                ref,
-                error: `${ref} isn't an action this app offers now.`,
-              })),
-            },
-            400,
-          );
-        }
-      }
-      const asOwner = !skillActor(context).isAdmin;
-      const first = add[0];
-      const decided =
-        first && !asOwner
-          ? await sharedGrantApproval(
-              { store, shared },
-              first,
-              agentId,
-              parsed.data.approval,
-            )
-          : null;
-      if (decided === "unreadable") {
-        return context.json(
-          { error: "That approval is not one this deployment can read." },
-          400,
-        );
-      }
-      const by = actorEmail(context);
-      for (const ref of add) {
-        await store.grant("mcp", ref, agentId, by, asOwner ? "owner" : "admin");
-      }
-      if (decided?.approval && shared) {
-        await shared.use.setApproval({
-          botId: agentId,
-          serverId: decided.appId,
-          approval: decided.approval,
-          by: context.var.actor.id,
-        });
-      }
-      if (asOwner && shared && first) {
-        await approveOwnersSharedUse(store, shared.use, {
-          botId: agentId,
-          serverId: app,
-          ownerId: context.var.actor.id,
-        });
-      }
-      for (const ref of remove) {
-        if (asOwner) {
-          await store.revokeOwnerGrant(ref, agentId, by);
-        } else {
-          await store.revoke("mcp", ref, agentId, by);
-        }
-      }
-      await store.recordGrantsChanged({
-        app,
-        agentId,
-        by,
-        actorUserId: context.var.actor.id,
-        added: add,
-        removed: remove,
-        ...(parsed.data.authoring ? { authoring: parsed.data.authoring } : {}),
-      });
-      return context.json({ ok: true, added: add, removed: remove });
     },
   );
 
-  routes.get("/for/:agentId", requireUser, async (context) => {
-    const agentId = context.req.param("agentId");
-    if (!(await canUseBot(context.var.actor, agentId))) {
-      return context.json({ error: "There is no such Bot." }, 404);
-    }
-    return context.json(await store.listForAgent(agentId));
-  });
+  routes.get("/for/:agentId", requireUser, async (context) =>
+    sendDirectOutcome(
+      context,
+      await service.listForBot(context.var.actor, context.req.param("agentId")),
+    ),
+  );
 
   routes.post("/call", requireUser, async (context) => {
     const body = (await context.req.json().catch(() => null)) as {

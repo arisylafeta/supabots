@@ -135,6 +135,11 @@ const store = createPluginStore({
       if (!row?.revokedAt) throw new Error("credential was not revoked");
       return row.revokedAt;
     },
+    rotate: async () => {
+      throw new Error("this suite does not rotate credentials");
+    },
+    isLive: async () => true,
+    findLiveByKey: async () => null,
   },
   encryptionKey: ENCRYPTION_KEY,
   policy: () => policy,

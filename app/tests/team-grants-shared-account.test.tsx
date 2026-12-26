@@ -19,7 +19,7 @@ import userEvent from "@testing-library/user-event";
 import { SharedUseRequests } from "@/components/approvals/shared-use-requests";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { agentKeys } from "@/lib/agents/queries";
-import type { Team } from "@/lib/api/generated/model";
+import type { Team } from "@/lib/api/models";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { pluginKeys } from "@/lib/plugins/queries";
 import { ME_PATH, meResponse } from "./accounts-api";

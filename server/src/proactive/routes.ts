@@ -48,7 +48,7 @@ function failedBecause(error: string | null) {
  * one that was skipped or couldn't finish, why, in one plain sentence. Never the error itself, which
  * is an operator's and can be a status code or a stack: the same plain words a task uses.
  */
-function lastRunOf(run: ProactiveRunRow | undefined) {
+export function lastRunOf(run: ProactiveRunRow | undefined) {
   if (!run) return null;
   const why =
     run.outcome === "skipped" && run.skipReason

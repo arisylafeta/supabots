@@ -11,13 +11,13 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import type { ActivityStore } from "../activity/activity";
 import type { AuditEventType, AuditStore } from "../audit";
-import { recordAuditEvent } from "../audit";
 import type { AppVariables } from "../auth/guards";
 import type {
   AttentionResponse,
   BotAttentionPayload,
   TaskService,
 } from "../proactive/contracts";
+import { recordBotAudit } from "./direct-helpers";
 import {
   type BotLifecycleStore,
   type BotNotify,
@@ -30,9 +30,6 @@ import type { BotReset } from "./lifecycle-reset";
 import type { AgentActor, AgentProfile } from "./profile-types";
 import type { WakeUpStore } from "./wake-up";
 
-/** The single-user developer's placeholder account, which has no users row to reference. */
-const DEV_ACTOR_EMAIL = "dev@openbot.local";
-
 const NOTIFY_VALUES: readonly BotNotify[] = ["all", "needs_input", "none"];
 
 export type BotLifecycleServices = {
@@ -43,58 +40,92 @@ export type BotLifecycleServices = {
   profiles: {
     get(actor: AgentActor, id: string): Promise<AgentProfile | null>;
   };
-  /** The person's tasks that need them, per Bot (`tasks/*`). Without it, every count is nought. */
   tasks?: Pick<TaskService, "counts">;
   auditStore?: AuditStore;
 };
+
+export async function buildBotAttention(
+  services: BotLifecycleServices,
+  actor: AgentActor,
+): Promise<AttentionResponse> {
+  const { activity, lifecycle, tasks, profiles } = services;
+  const ownerUserId = actor.id;
+  const [counts, paused, taskCounts, lastPingId, waitingIn] = await Promise.all(
+    [
+      activity.attention(ownerUserId),
+      lifecycle.pausedFor(ownerUserId),
+      tasks?.counts(ownerUserId) ?? Promise.resolve([]),
+      activity.lastPing(ownerUserId),
+      activity.waitingIn(ownerUserId),
+    ],
+  );
+  const ids = [
+    ...new Set([
+      ...counts.map((row) => row.agentId),
+      ...taskCounts
+        .filter((row) => row.needsInput + row.ready + row.failed > 0)
+        .map((row) => row.agentId),
+      ...paused,
+    ]),
+  ];
+  const notify = await lifecycle.notifyFor(ownerUserId, ids);
+  const byId = new Map(counts.map((row) => [row.agentId, row]));
+  const tasksById = new Map(taskCounts.map((row) => [row.agentId, row]));
+  const bots: BotAttentionPayload[] = [];
+  for (const agentId of ids) {
+    const agent = await profiles.get(actor, agentId);
+    if (!agent) continue;
+    const row = byId.get(agentId);
+    const task = tasksById.get(agentId);
+    const asks =
+      (row?.questions ?? 0) +
+      (row?.approvals ?? 0) +
+      (row?.handoffs ?? 0) +
+      (task?.needsInput ?? 0);
+    bots.push({
+      agentId,
+      name: agent.name,
+      questions: row?.questions ?? 0,
+      approvals: row?.approvals ?? 0,
+      handoffs: row?.handoffs ?? 0,
+      unread: row?.unread ?? 0,
+      paused: paused.includes(agentId),
+      notify: notify[agentId] ?? "all",
+      items: row?.items ?? 0,
+      tasks: {
+        needsInput: task?.needsInput ?? 0,
+        ready: task?.ready ?? 0,
+        failed: task?.failed ?? 0,
+      },
+      waitingIn: asks > 0 ? (waitingIn.get(agentId) ?? null) : null,
+    });
+  }
+  return { bots, lastPingId };
+}
 
 export function createBotLifecycleRoutes(
   services: BotLifecycleServices,
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
 ) {
-  const { lifecycle, reset, activity, wakeUps, profiles, tasks, auditStore } =
+  const { lifecycle, reset, activity, wakeUps, profiles, auditStore } =
     services;
   const routes = new Hono<{ Variables: AppVariables }>();
   type C = Context<{ Variables: AppVariables }>;
 
-  const record = async (
+  const record = (
     context: C,
     eventType: Extract<AuditEventType, `bot.${string}`>,
     agentId: string,
     payload: Record<string, unknown> = {},
-  ) => {
-    if (!auditStore) return;
-    const actor = context.var.actor;
-    try {
-      await recordAuditEvent(auditStore, {
-        eventType,
-        targetType: "agent",
-        targetId: agentId,
-        ...(actor?.id && actor.email !== DEV_ACTOR_EMAIL
-          ? { actorUserId: actor.id }
-          : {}),
-        payload: { bot: agentId, actor: actor?.email ?? "unknown", ...payload },
-      });
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          type: "bot-audit-write-failed",
-          eventType,
-          agentId,
-          error: String(error),
-        }),
-      );
-    }
-  };
+  ) =>
+    recordBotAudit(auditStore, context.var.actor, eventType, agentId, payload);
 
-  /** The Bot, if the caller may reach it; otherwise the route has already answered 404. */
   const reachable = async (context: C): Promise<AgentProfile | Response> => {
     const agentId = context.req.param("agentId") ?? "";
     if (!agentId.trim())
       return context.json({ error: "A Bot id is required." }, 400);
     const agent = await profiles.get(context.var.actor, agentId);
-    if (!agent) return context.json({ error: "Couldn't find that Bot." }, 404);
-    return agent;
+    return agent ?? context.json({ error: "Couldn't find that Bot." }, 404);
   };
 
   const body = async (context: C) =>
@@ -103,65 +134,9 @@ export function createBotLifecycleRoutes(
       unknown
     >;
 
-  /**
-   * Every Bot that needs the caller, or has something unread, or is paused by them: questions,
-   * approvals, stalled hand-offs, open items from check-ins and tasks that need them. With the
-   * person's newest ping, which the app notifies once for, however many items it carried.
-   */
-  routes.get("/attention", requireUser, async (context) => {
-    const ownerUserId = context.var.actor.id;
-    const [counts, paused, taskCounts, lastPingId, waitingIn] =
-      await Promise.all([
-        activity.attention(ownerUserId),
-        lifecycle.pausedFor(ownerUserId),
-        tasks?.counts(ownerUserId) ?? Promise.resolve([]),
-        activity.lastPing(ownerUserId),
-        activity.waitingIn(ownerUserId),
-      ]);
-    const ids = [
-      ...new Set([
-        ...counts.map((row) => row.agentId),
-        ...taskCounts
-          .filter((row) => row.needsInput + row.ready + row.failed > 0)
-          .map((row) => row.agentId),
-        ...paused,
-      ]),
-    ];
-    const notify = await lifecycle.notifyFor(ownerUserId, ids);
-    const byId = new Map(counts.map((row) => [row.agentId, row]));
-    const tasksById = new Map(taskCounts.map((row) => [row.agentId, row]));
-    // Only Bots the caller can still reach: a count about a Bot they lost access to names it.
-    const bots: BotAttentionPayload[] = [];
-    for (const agentId of ids) {
-      const agent = await profiles.get(context.var.actor, agentId);
-      if (!agent) continue;
-      const row = byId.get(agentId);
-      const task = tasksById.get(agentId);
-      const asks =
-        (row?.questions ?? 0) +
-        (row?.approvals ?? 0) +
-        (row?.handoffs ?? 0) +
-        (task?.needsInput ?? 0);
-      bots.push({
-        agentId,
-        name: agent.name,
-        questions: row?.questions ?? 0,
-        approvals: row?.approvals ?? 0,
-        handoffs: row?.handoffs ?? 0,
-        unread: row?.unread ?? 0,
-        paused: paused.includes(agentId),
-        notify: notify[agentId] ?? "all",
-        items: row?.items ?? 0,
-        tasks: {
-          needsInput: task?.needsInput ?? 0,
-          ready: task?.ready ?? 0,
-          failed: task?.failed ?? 0,
-        },
-        waitingIn: asks > 0 ? (waitingIn.get(agentId) ?? null) : null,
-      });
-    }
-    return context.json({ bots, lastPingId } satisfies AttentionResponse);
-  });
+  routes.get("/attention", requireUser, async (context) =>
+    context.json(await buildBotAttention(services, context.var.actor)),
+  );
 
   routes.get("/routing", requireUser, async (context) =>
     context.json({ routing: await lifecycle.routing(context.var.actor.id) }),

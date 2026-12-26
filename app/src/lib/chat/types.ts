@@ -1,4 +1,4 @@
-import type { UIMessage } from "ai";
+import type { useChat } from "@ai-sdk/react";
 
 export const CHAT_CSRF_HEADER = "x-botos-chat";
 export const CHAT_CSRF_VALUE = "1";
@@ -53,10 +53,30 @@ export type ChatMessagesResponse = {
   activeRun: ActiveRunInfo | null;
 };
 
-export type BotChatMessage = UIMessage<
-  { runId?: string | null; createdAt?: string; seq?: number },
-  { truncated: { refetch: boolean } }
->;
+type BaseChatPart = ReturnType<
+  typeof useChat
+>["messages"][number]["parts"][number];
+
+export type BotChatMessageMetadata = {
+  runId?: string | null;
+  createdAt?: string;
+  seq?: number;
+};
+
+export type BotChatMessagePart =
+  | BaseChatPart
+  | {
+      type: "data-truncated";
+      id?: string;
+      data: { refetch: boolean };
+    };
+
+export type BotChatMessage = {
+  id: string;
+  role: "system" | "user" | "assistant";
+  metadata?: BotChatMessageMetadata;
+  parts: BotChatMessagePart[];
+};
 
 export type SubmitToolOutputPayload = {
   runId: string;
@@ -70,7 +90,7 @@ export type SubmitToolOutputResult =
   | { ok: true }
   | { ok: false; status: number; error: string };
 
-/** Convert a persisted `channel_messages` row into an AI SDK `UIMessage`. */
+/** Convert a persisted `channel_messages` row into a `BotChatMessage`. */
 export function toBotChatMessage(row: StoredChatMessage): BotChatMessage {
   return {
     id: row.id,
@@ -80,7 +100,7 @@ export function toBotChatMessage(row: StoredChatMessage): BotChatMessage {
       createdAt: row.createdAt,
       seq: row.seq,
     },
-    parts: (row.parts ?? []).map((part) => {
+    parts: (row.parts ?? []).map((part): BotChatMessagePart => {
       if (part.type === "text") {
         return {
           type: "text" as const,
@@ -110,7 +130,7 @@ export function toBotChatMessage(row: StoredChatMessage): BotChatMessage {
         ...(part.input !== undefined ? { input: part.input } : {}),
         ...(part.output !== undefined ? { output: part.output } : {}),
         ...(part.errorText !== undefined ? { errorText: part.errorText } : {}),
-      } as BotChatMessage["parts"][number];
+      } as BotChatMessagePart;
     }),
   };
 }

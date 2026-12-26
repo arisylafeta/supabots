@@ -4,7 +4,7 @@ import {
   type QueryClient,
   useQuery,
 } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import {
   type DesktopConnection,
   desktopConnectionQueryOptions,
@@ -61,22 +61,6 @@ export function useConnectionLost(): {
 }
 
 const reconnected = new Set<() => void>();
-
-/**
- * Called each time OpenBot answers again after the line showed. For what Query does not hold: a
- * conversation's transcript, which the conversation reads itself.
- */
-export function useReconnected(listener: () => void): void {
-  const latest = useRef(listener);
-  latest.current = listener;
-  useEffect(() => {
-    const call = () => latest.current();
-    reconnected.add(call);
-    return () => {
-      reconnected.delete(call);
-    };
-  }, []);
-}
 
 /**
  * A query's retry rule, kept, with one exception: a read that failed while the connection is lost is

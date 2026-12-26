@@ -42,7 +42,7 @@ function recorderWith(auditFor?: () => AuditStore) {
     roleRepository,
     peopleStore: { isRevoked: async () => false },
     personalSpaces: {
-      containerFor: (userId) => `space-of-${userId}`,
+      containerFor: (userId: string) => `space-of-${userId}`,
       state: async () => ({ state: "unassigned", containerId: null }),
       kick: () => {},
     },

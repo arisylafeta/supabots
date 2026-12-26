@@ -3,7 +3,7 @@ import type {
   App,
   AppDirectoryEntry,
   AppSetup,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import { appKeys, type CatalogueItem } from "@/lib/apps/queries";
 
 /**

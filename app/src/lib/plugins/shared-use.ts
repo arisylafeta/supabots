@@ -3,57 +3,30 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import type {
-  SharedUseApproval as ApiSharedUseApproval,
-  SharedUseAudience,
-  SharedUseMember,
-} from "@/lib/api/generated/model";
 import {
   approveSharedUseRequest,
   createSharedUseRequest,
   declineSharedUseRequest,
   getBotSharedUse,
   listSharedUseRequests,
-} from "@/lib/api/generated/shared-use/shared-use";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/bot-grants";
+import { allPages, invMut, once } from "@/lib/api/every-page";
+import type {
+  SharedUseApproval as ApiSharedUseApproval,
+  SharedUseRequest as ApiSharedUseRequest,
+  BotSharedApp,
+  SharedUseMember,
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { teamName } from "@/lib/teams/names";
-
-/**
- * Who may steer a Bot that uses a shared account: the API's own audience. `team` is everyone in the
- * organization, never one team. A team is named as a member of a `people` audience.
- */
-export type SharedAudience = SharedUseAudience;
 /** A person by id, a team by id, or a directory group by its name: the API's own member. */
 export type ApprovalMember = SharedUseMember;
 /** An audience for a Bot's use of a shared account: the API's `SharedUseApproval`. */
 export type SharedUseApproval = ApiSharedUseApproval;
-export type SharedUseRequestReason =
-  | "refused_call"
-  | "publish"
-  | "trigger"
-  | "grant";
-export type SharedUseRequest = {
-  id: string;
-  botId: string;
-  botName: string;
-  ownerUserId: string | null;
-  serverId: string;
-  title: string;
-  proposed: SharedUseApproval;
-  current: SharedUseApproval | null;
-  reason: SharedUseRequestReason;
-  requestedBy: string;
-  status: string;
-  createdAt: string;
-};
+export type SharedUseRequestReason = ApiSharedUseRequest["reason"];
+export type SharedUseRequest = ApiSharedUseRequest;
 export type BotSharedApps = {
-  apps: {
-    serverId: string;
-    title: string;
-    approval: SharedUseApproval | null;
-    needed: SharedUseApproval;
-    covered: boolean;
-  }[];
+  apps: BotSharedApp[];
   pending: SharedUseRequest[];
 };
 
@@ -63,35 +36,22 @@ export const sharedUseKeys = {
   bot: (botId: string) => ["approvals", "shared-use", "bot", botId] as const,
 };
 
-/** Every request still waiting, read page by page until the list ends. */
-async function waitingRequests(
-  signal?: AbortSignal,
-): Promise<SharedUseRequest[]> {
-  const requests: SharedUseRequest[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await listSharedUseRequests(
-      organizationId(),
-      { limit: 100, ...(cursor ? { cursor } : {}) },
-      { signal, fallback: "Couldn't load shared account requests." },
-    );
-    requests.push(...page.sharedUseRequests);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return requests;
-}
-
-export function sharedUseRequestsQueryOptions(enabled: boolean) {
-  return queryOptions({
+export const sharedUseRequestsQueryOptions = (enabled: boolean) =>
+  queryOptions({
     queryKey: sharedUseKeys.requests(),
-    queryFn: ({ signal }) => waitingRequests(signal),
+    queryFn: ({ signal }): Promise<SharedUseRequest[]> =>
+      allPages("sharedUseRequests", (p) =>
+        listSharedUseRequests(organizationId(), p, {
+          signal,
+          fallback: "Couldn't load shared account requests.",
+        }),
+      ),
     enabled,
     refetchInterval: 10_000,
   });
-}
 
-export function botSharedAppsQueryOptions(botId: string) {
-  return queryOptions({
+export const botSharedAppsQueryOptions = (botId: string) =>
+  queryOptions({
     queryKey: sharedUseKeys.bot(botId),
     queryFn: ({ signal }): Promise<BotSharedApps> =>
       getBotSharedUse(organizationId(), botId, {
@@ -99,48 +59,33 @@ export function botSharedAppsQueryOptions(botId: string) {
         fallback: "Couldn't load this Bot's shared apps.",
       }),
   });
-}
 
-export function decideSharedUseMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async ({
-      id,
-      decision,
-    }: {
-      id: string;
-      decision: "approve" | "decline";
-    }) =>
+export const decideSharedUseMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [["approvals"]],
+    ({ id, decision }: { id: string; decision: "approve" | "decline" }) =>
       (decision === "approve"
         ? approveSharedUseRequest
-        : declineSharedUseRequest)(
-        organizationId(),
-        id,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't save that decision." },
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["approvals"] }),
-  });
-}
+        : declineSharedUseRequest)(organizationId(), id, once(), {
+        fallback: "Couldn't save that decision.",
+      }),
+    "settled",
+  );
 
-export function requestSharedUseMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (body: {
+export const requestSharedUseMutationOptions = (qc: QueryClient) =>
+  mutationOptions({
+    mutationFn: (body: {
       botId: string;
       serverId: string;
       reason: "publish" | "trigger";
     }) =>
-      createSharedUseRequest(
-        organizationId(),
-        body,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't send the request." },
-      ),
-    onSettled: (_data, _error, body) =>
-      queryClient.invalidateQueries({
-        queryKey: sharedUseKeys.bot(body.botId),
+      createSharedUseRequest(organizationId(), body, once(), {
+        fallback: "Couldn't send the request.",
       }),
+    onSettled: (_data, _error, body) =>
+      qc.invalidateQueries({ queryKey: sharedUseKeys.bot(body.botId) }),
   });
-}
 
 /** Whether an approval names a team, so its reader needs the organization's teams to say which. */
 export function approvalNamesTeam(

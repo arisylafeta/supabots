@@ -291,14 +291,7 @@ export function createHeadlessComputerTools(options: {
               ? { threadId: continuation.threadId }
               : {}),
             toolCallId,
-            ...(continuation
-              ? {
-                  continuation: continuation as unknown as Record<
-                    string,
-                    unknown
-                  >,
-                }
-              : {}),
+            ...(continuation ? { continuation: { ...continuation } } : {}),
             notify: true,
           });
           throw new HeadlessToolSuspension(

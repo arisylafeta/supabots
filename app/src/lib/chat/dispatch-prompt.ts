@@ -2,7 +2,7 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import {
   createConversation,
   getConversation,
-} from "@/lib/api/generated/conversations/conversations";
+} from "@/lib/api/domains/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   type ChannelPage,

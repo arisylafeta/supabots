@@ -293,37 +293,6 @@ export function navigateClaimedPopup(
   return false;
 }
 
-/**
- * Opens a centered 540x680 OAuth popup window for a validated HTTPS URL.
- * Falls back to top-level navigation only when `options.fallbackRedirect !== false`.
- */
-export function openCenteredOAuthPopup(
-  url: string,
-  width = 540,
-  height = 680,
-  options: { fallbackRedirect?: boolean } = { fallbackRedirect: true },
-): Window | null {
-  if (typeof window === "undefined") return null;
-  if (!isSafeHttpsUrl(url)) return null;
-  const popup = window.open(
-    url,
-    "supabots-provider-oauth",
-    centeredPopupFeatures(width, height),
-  );
-  if (!popup) {
-    if (options.fallbackRedirect !== false) {
-      window.location.assign(url);
-    }
-    return null;
-  }
-  try {
-    popup.focus();
-  } catch {
-    // Ignore focus restrictions.
-  }
-  return popup;
-}
-
 function parseCompletionPayload(
   raw: unknown,
 ): ProviderOAuthCompleteEvent | null {

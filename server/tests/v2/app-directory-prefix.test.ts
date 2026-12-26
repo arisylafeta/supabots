@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono } from "hono";
+import { loadConfig } from "../../src/config";
+import type { TransportDeps } from "../../src/transport/deps";
+import type { OrgEnv } from "../../src/transport/org";
+import { createAppsRoutes } from "../../src/transport/routes/apps.routes";
+import { createSkillsRoutes } from "../../src/transport/routes/skills.routes";
 import {
   CreateAppResponse,
   ListAppDirectoryResponse,
   ListAppsResponse,
-} from "../../../app/src/lib/api/generated/index.zod";
-import type { AppVariables } from "../../src/auth/guards";
-import { loadConfig } from "../../src/config";
-import type { V2Deps, V2Variables } from "../../src/v2/org";
-import { createV2SkillRoutes } from "../../src/v2/skills";
+} from "./support/schemas";
 import { testEnvironment } from "../support/environment";
 import {
   ADMIN,
@@ -18,15 +19,13 @@ import {
 
 /**
  * Verifies unambiguous `catalogue:<key>` vs `directory:<slug>` prefix emission and routing in
- * `server/src/v2/skills.ts`, ensuring Composio directory slugs that share names with built-in
- * catalogue keys (`notion`, `exa`, `firecrawl`) never collide.
+ * `server/src/transport/routes/{skills,apps}.routes.ts`, ensuring brokered directory slugs that
+ * share names with built-in catalogue keys (`notion`, `exa`, `firecrawl`) never collide.
  */
 
-type RecordedV1Call = {
-  method: string;
-  path: string;
-  body: Record<string, unknown> | null;
-};
+type RecordedAdd =
+  | { kind: "catalogue"; key: string }
+  | { kind: "directory"; slug: string };
 
 function makeServer(id: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -59,41 +58,8 @@ function makeServer(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 function createPrefixHarness() {
-  const calls: RecordedV1Call[] = [];
+  const calls: RecordedAdd[] = [];
   const servers: Record<string, unknown>[] = [];
-
-  const catalogue = [
-    {
-      key: "notion",
-      title: "Notion (Built-in)",
-      vendor: "Notion",
-      summary: "First-party Notion MCP",
-      docsUrl: "https://developers.notion.com",
-      auth: "user-oauth",
-      perInstance: false,
-      oneStep: true,
-    },
-    {
-      key: "exa",
-      title: "Exa Search (Built-in)",
-      vendor: "Exa",
-      summary: "Built-in Exa web search",
-      docsUrl: "https://docs.exa.ai",
-      auth: "deployment-bearer",
-      perInstance: false,
-      oneStep: false,
-    },
-    {
-      key: "firecrawl",
-      title: "Firecrawl (Built-in)",
-      vendor: "Firecrawl",
-      summary: "Built-in web scraping",
-      docsUrl: "https://docs.firecrawl.dev",
-      auth: "deployment-bearer",
-      perInstance: false,
-      oneStep: false,
-    },
-  ];
 
   const composioApps = [
     {
@@ -106,8 +72,7 @@ function createPrefixHarness() {
       classifiedCount: 24,
       permissionCount: 4,
       scopedActionCount: 24,
-      connection: { kind: "oauth" },
-      enabled: false,
+      connection: { kind: "oauth" as const },
     },
     {
       slug: "exa",
@@ -119,8 +84,7 @@ function createPrefixHarness() {
       classifiedCount: 6,
       permissionCount: 1,
       scopedActionCount: 6,
-      connection: { kind: "fields" },
-      enabled: false,
+      connection: { kind: "fields" as const, scheme: "API_KEY", fields: [] },
     },
     {
       slug: "firecrawl",
@@ -132,8 +96,7 @@ function createPrefixHarness() {
       classifiedCount: 8,
       permissionCount: 1,
       scopedActionCount: 8,
-      connection: { kind: "fields" },
-      enabled: false,
+      connection: { kind: "fields" as const, scheme: "API_KEY", fields: [] },
     },
     {
       slug: "linear",
@@ -145,83 +108,62 @@ function createPrefixHarness() {
       classifiedCount: 30,
       permissionCount: 3,
       scopedActionCount: 30,
-      connection: { kind: "oauth" },
-      enabled: false,
+      connection: { kind: "oauth" as const },
     },
   ];
 
-  const v1Fetch: V2Deps["v1Fetch"] = async (request) => {
-    const url = new URL(request.url);
-    const body =
-      request.method === "POST"
-        ? ((await request.json().catch(() => null)) as Record<
-            string,
-            unknown
-          > | null)
-        : null;
-    calls.push({ method: request.method, path: url.pathname, body });
-
-    if (request.method === "GET" && url.pathname === "/api/plugins") {
-      return Response.json({
-        catalogue,
-        composioConfigured: true,
-        provider: "composio",
-        servers,
-        skills: [],
-      });
-    }
-
-    if (
-      request.method === "GET" &&
-      url.pathname === "/api/plugins/composio/apps"
-    ) {
-      return Response.json({ apps: composioApps });
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/plugins/servers") {
-      const key = String(body?.key ?? "");
-      const created = makeServer(key, {
-        title: `${key} (Built-in)`,
+  const pluginStore = {
+    listServers: async () => servers,
+    listSkills: async () => [],
+    serverUrls: async () => servers.map((s) => String(s.url)),
+    addServer: async (input: { key: string }) => {
+      calls.push({ kind: "catalogue", key: input.key });
+      const created = makeServer(input.key, {
+        title: `${input.key} (Built-in)`,
         provenance: "first-party",
       });
       servers.push(created);
-      return Response.json({ server: created }, { status: 201 });
-    }
-
-    if (
-      request.method === "POST" &&
-      url.pathname === "/api/plugins/composio/apps"
-    ) {
-      const slug = String(body?.slug ?? "");
-      const created = makeServer(`composio-${slug}`, {
-        title: `${slug} (Composio)`,
+      return created;
+    },
+    addBrokeredApp: async (input: { slug: string; title: string }) => {
+      calls.push({ kind: "directory", slug: input.slug });
+      const created = makeServer(`composio-${input.slug}`, {
+        title: `${input.slug} (Composio)`,
         vendor: null,
-        url: `composio://${slug}`,
+        url: `composio://${input.slug}`,
         provenance: "composio",
         authScheme: "OAUTH2",
         accountMode: "personal",
       });
       servers.push(created);
-      return Response.json({ server: created }, { status: 201 });
-    }
+      return created;
+    },
+  } as unknown as NonNullable<TransportDeps["pluginStore"]>;
 
-    return Response.json({ error: "Not found" }, { status: 404 });
+  const composio = {
+    provider: "composio" as const,
+    broker: {
+      listApps: async () => composioApps,
+      authorizations: null,
+    },
+  } as unknown as NonNullable<TransportDeps["composio"]>;
+
+  const deps: TransportDeps = {
+    config: loadConfig(testEnvironment({})),
+    requireUser: async (c, next) => {
+      c.set("actor", {
+        id: ADMIN.id,
+        email: ADMIN.email,
+        name: ADMIN.name,
+        role: "admin",
+      });
+      await next();
+    },
+    pluginStore,
+    composio,
   };
 
-  const requireUser: MiddlewareHandler<{ Variables: AppVariables }> = async (
-    c,
-    next,
-  ) => {
-    c.set("actor", {
-      id: ADMIN.id,
-      email: ADMIN.email,
-      name: ADMIN.name,
-      role: "admin",
-    });
-    await next();
-  };
-
-  const app = new Hono<{ Variables: V2Variables }>();
+  const app = new Hono<OrgEnv>();
   app.use("*", async (c, next) => {
     c.set("actor", {
       id: ADMIN.id,
@@ -233,14 +175,8 @@ function createPrefixHarness() {
     await next();
   });
 
-  app.route(
-    "/api/v2/organizations/default",
-    createV2SkillRoutes({
-      config: loadConfig(testEnvironment({})),
-      requireUser,
-      v1Fetch,
-    }),
-  );
+  app.route("/api/v2/organizations/default", createAppsRoutes(deps));
+  app.route("/api/v2/organizations/default", createSkillsRoutes(deps));
 
   async function call(method: string, path: string, body?: unknown) {
     return app.request(
@@ -273,11 +209,9 @@ describe("API v2 app-directory catalogue: / directory: prefix handling", () => {
       .filter((e) => e.source === "directory")
       .map((e) => e.id);
 
-    expect(catalogueIds).toEqual([
-      "catalogue:notion",
-      "catalogue:exa",
-      "catalogue:firecrawl",
-    ]);
+    expect(catalogueIds).toContain("catalogue:notion");
+    expect(catalogueIds).toContain("catalogue:exa");
+    expect(catalogueIds).toContain("catalogue:firecrawl");
     expect(directoryIds).toEqual([
       "directory:exa",
       "directory:firecrawl",
@@ -325,18 +259,9 @@ describe("API v2 app-directory catalogue: / directory: prefix handling", () => {
     expect(dirRes.source).toBe("directory");
     expect(dirRes.directoryEntryId).toBe("directory:notion");
 
-    const postCalls = calls.filter((c) => c.method === "POST");
-    expect(postCalls).toEqual([
-      {
-        method: "POST",
-        path: "/api/plugins/servers",
-        body: { key: "notion" },
-      },
-      {
-        method: "POST",
-        path: "/api/plugins/composio/apps",
-        body: { slug: "notion" },
-      },
+    expect(calls).toEqual([
+      { kind: "catalogue", key: "notion" },
+      { kind: "directory", slug: "notion" },
     ]);
 
     // GET /apps preserves prefixed directoryEntryId on both rows.
@@ -392,28 +317,11 @@ describe("API v2 app-directory catalogue: / directory: prefix handling", () => {
       201,
     );
 
-    const postCalls = calls.filter((c) => c.method === "POST");
-    expect(postCalls).toEqual([
-      {
-        method: "POST",
-        path: "/api/plugins/composio/apps",
-        body: { slug: "exa" },
-      },
-      {
-        method: "POST",
-        path: "/api/plugins/composio/apps",
-        body: { slug: "firecrawl" },
-      },
-      {
-        method: "POST",
-        path: "/api/plugins/servers",
-        body: { key: "exa" },
-      },
-      {
-        method: "POST",
-        path: "/api/plugins/composio/apps",
-        body: { slug: "linear" },
-      },
+    expect(calls).toEqual([
+      { kind: "directory", slug: "exa" },
+      { kind: "directory", slug: "firecrawl" },
+      { kind: "catalogue", key: "exa" },
+      { kind: "directory", slug: "linear" },
     ]);
   });
 
@@ -461,6 +369,6 @@ describe("API v2 app-directory catalogue: / directory: prefix handling", () => {
       "invalid_request",
     );
 
-    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    expect(calls).toEqual([]);
   });
 });

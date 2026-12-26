@@ -27,6 +27,7 @@ import {
   type PushDevice,
 } from "./types";
 export function createDeliveryStore(database: Database) {
+  const first = <T>(rows: T[]): T | null => rows[0] ?? null;
   async function enqueue(
     db: Pick<Database, "insert" | "execute">,
     kind: string,
@@ -47,13 +48,11 @@ export function createDeliveryStore(database: Database) {
         .where(eq(deliveryBindings.ownerUserId, owner));
     },
     async binding(id: string) {
-      return (
-        (
-          await database
-            .select()
-            .from(deliveryBindings)
-            .where(eq(deliveryBindings.id, id))
-        )[0] ?? null
+      return first(
+        await database
+          .select()
+          .from(deliveryBindings)
+          .where(eq(deliveryBindings.id, id)),
       );
     },
     async findBinding(
@@ -62,21 +61,19 @@ export function createDeliveryStore(database: Database) {
       identity: string,
       address?: string,
     ) {
-      return (
-        (
-          await database
-            .select()
-            .from(deliveryBindings)
-            .where(
-              and(
-                eq(deliveryBindings.transport, transport),
-                eq(deliveryBindings.realm, realm),
-                eq(deliveryBindings.identity, identity),
-                eq(deliveryBindings.enabled, true),
-                ...(address ? [eq(deliveryBindings.address, address)] : []),
-              ),
-            )
-        )[0] ?? null
+      return first(
+        await database
+          .select()
+          .from(deliveryBindings)
+          .where(
+            and(
+              eq(deliveryBindings.transport, transport),
+              eq(deliveryBindings.realm, realm),
+              eq(deliveryBindings.identity, identity),
+              eq(deliveryBindings.enabled, true),
+              ...(address ? [eq(deliveryBindings.address, address)] : []),
+            ),
+          ),
       );
     },
     async bindingsFor(scope: DeliveryScope) {
@@ -296,13 +293,8 @@ export function createDeliveryStore(database: Database) {
         );
     },
     async device(id: string) {
-      return (
-        (
-          await database
-            .select()
-            .from(pushDevices)
-            .where(eq(pushDevices.id, id))
-        )[0] ?? null
+      return first(
+        await database.select().from(pushDevices).where(eq(pushDevices.id, id)),
       );
     },
     async removeDevice(owner: string, id: string) {
@@ -325,12 +317,13 @@ export function createDeliveryStore(database: Database) {
         text: string;
       },
     ) {
-      const [row] = await database
-        .insert(deliveryInbox)
-        .values({ ...input, id: randomUUID(), state: "running" })
-        .onConflictDoNothing()
-        .returning();
-      return row ?? null;
+      return first(
+        await database
+          .insert(deliveryInbox)
+          .values({ ...input, id: randomUUID(), state: "running" })
+          .onConflictDoNothing()
+          .returning(),
+      );
     },
     /**
      * Twilio Advanced Opt-Out. The binding stays connected (START clears it); outbound sends see the
@@ -371,13 +364,11 @@ export function createDeliveryStore(database: Database) {
         : null;
     },
     async inbox(id: string) {
-      return (
-        (
-          await database
-            .select()
-            .from(deliveryInbox)
-            .where(eq(deliveryInbox.id, id))
-        )[0] ?? null
+      return first(
+        await database
+          .select()
+          .from(deliveryInbox)
+          .where(eq(deliveryInbox.id, id)),
       );
     },
     async offerInbox(
@@ -411,13 +402,11 @@ export function createDeliveryStore(database: Database) {
         .where(eq(deliveryInbox.id, id));
     },
     async outbox(id: string) {
-      return (
-        (
-          await database
-            .select()
-            .from(deliveryOutbox)
-            .where(eq(deliveryOutbox.id, id))
-        )[0] ?? null
+      return first(
+        await database
+          .select()
+          .from(deliveryOutbox)
+          .where(eq(deliveryOutbox.id, id)),
       );
     },
     async offerOutbox(
@@ -432,29 +421,26 @@ export function createDeliveryStore(database: Database) {
       },
     ) {
       return database.transaction(async (tx) => {
-        const [row] = await tx
-          .insert(deliveryOutbox)
-          .values({ ...input, id: randomUUID() })
-          .onConflictDoNothing()
-          .returning();
+        const row = first(
+          await tx
+            .insert(deliveryOutbox)
+            .values({ ...input, id: randomUUID() })
+            .onConflictDoNothing()
+            .returning(),
+        );
         if (row) await enqueue(tx, "delivery.outbound", row.id);
-        return row ?? null;
+        return row;
       });
     },
     async startOutbox(id: string) {
-      return (
-        (
-          await database
-            .update(deliveryOutbox)
-            .set({ state: "running" })
-            .where(
-              and(
-                eq(deliveryOutbox.id, id),
-                eq(deliveryOutbox.state, "queued"),
-              ),
-            )
-            .returning()
-        )[0] ?? null
+      return first(
+        await database
+          .update(deliveryOutbox)
+          .set({ state: "running" })
+          .where(
+            and(eq(deliveryOutbox.id, id), eq(deliveryOutbox.state, "queued")),
+          )
+          .returning(),
       );
     },
     async setOutbox(

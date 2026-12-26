@@ -193,9 +193,7 @@ export function createArtifactSyncController(
     ) => patchArtifactState(id, input));
   const createEventSourceFn =
     deps.createEventSource ??
-    ((url: string) =>
-      // biome-ignore lint/style/noRestrictedGlobals: ART-1B artifact live sync subscribes to GET /api/artifacts/:id/events SSE via EventSource.
-      new EventSource(url, { withCredentials: true }));
+    ((url: string) => new EventSource(url, { withCredentials: true }));
   const scheduleTimeoutFn =
     deps.scheduleTimeout ??
     ((fn: () => void, ms: number) => setTimeout(fn, ms));

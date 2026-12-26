@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
-import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { getGetBotResponseMock } from "./support/api-mocks";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 

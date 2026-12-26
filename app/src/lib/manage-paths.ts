@@ -55,17 +55,6 @@ export function atStart(text: string): string {
 
 export type ManagePaths = ReturnType<typeof managePaths>;
 
-/**
- * Where an app's address goes given what followed `/plugins` in its legacy address:
- * the same page under Connections, with the directories under `/connections/browse`.
- */
-export function personalAppsAddress(rest: string): string {
-  const path = rest.replace(/^\/+|\/+$/g, "");
-  if (path === "composio" || path === "arcade")
-    return `/connections/browse/${path}`;
-  return path ? `/connections/${path}` : "/connections";
-}
-
 /** The canonical paths for this deployment. */
 export function useManagePaths(): ManagePaths {
   const { data } = useQuery(deploymentCapabilitiesQueryOptions());

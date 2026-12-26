@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
-import { everyPage } from "@/lib/api/every-page";
-import { listSkills } from "@/lib/api/generated/skills/skills";
-import type { Skill as ApiSkill } from "@/lib/api/generated/model";
+import { listSkills } from "@/lib/api/domains/skills";
+import { allPages } from "@/lib/api/every-page";
+import type { Skill as ApiSkill } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 
 /**
@@ -61,19 +61,15 @@ function skillRecord(skill: ApiSkill): Skill {
 }
 
 /** Every skill the caller may see, every page read, by title and then slug. */
-export function skillListQueryOptions() {
-  return queryOptions({
+export const skillListQueryOptions = () =>
+  queryOptions({
     queryKey: skillKeys.list(),
     queryFn: async (): Promise<Skill[]> =>
       (
-        await everyPage(async (cursor) => {
-          const page = await listSkills(
-            organizationId(),
-            { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-            { fallback: "Couldn't load the skills." },
-          );
-          return { items: page.skills, nextCursor: page.nextCursor };
-        })
+        await allPages("skills", (p) =>
+          listSkills(organizationId(), p, {
+            fallback: "Couldn't load the skills.",
+          }),
+        )
       ).map(skillRecord),
   });
-}

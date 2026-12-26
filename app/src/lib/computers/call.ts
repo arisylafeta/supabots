@@ -12,7 +12,7 @@ import {
   snapshotComputer,
   typeComputer,
   writeComputerFile,
-} from "@/lib/api/generated/computers/computers";
+} from "@/lib/api/domains/computers";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import {

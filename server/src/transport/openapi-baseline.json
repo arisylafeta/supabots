@@ -1,0 +1,7231 @@
+{
+  "schemaVersion": 1,
+  "capturedFrom": "api/openapi.yaml",
+  "openapiVersion": "3.1.0",
+  "operationCount": 412,
+  "desktopRelayPaths": [
+    "GET /api/v2/organizations/{organizationId}/deployment",
+    "GET /api/copilotkit/info",
+    "GET /api/me"
+  ],
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/ai-connection",
+      "operationId": "getAiConnection",
+      "tag": "Models",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/ai-connection",
+      "operationId": "replaceAiConnection",
+      "tag": "Models",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/app-access-requests",
+      "operationId": "listAppAccessRequests",
+      "tag": "App access requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "appId",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/app-access-requests",
+      "operationId": "createAppAccessRequest",
+      "tag": "App access requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "404",
+        "409",
+        "429",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}",
+      "operationId": "deleteAppAccessRequest",
+      "tag": "App access requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "appAccessRequestId",
+          "in": "path",
+          "required": true
+        }
+      ],
+      "responseStatuses": ["204", "400", "401", "404", "409", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}/approve",
+      "operationId": "approveAppAccessRequest",
+      "tag": "App access requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "appAccessRequestId",
+          "in": "path",
+          "required": true
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}/dismiss",
+      "operationId": "dismissAppAccessRequest",
+      "tag": "App access requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "appAccessRequestId",
+          "in": "path",
+          "required": true
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/app-directory",
+      "operationId": "listAppDirectory",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "search",
+          "in": "query",
+          "required": false
+        },
+        {
+          "name": "source",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/app-errors",
+      "operationId": "recordAppError",
+      "tag": "Product events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/app-setup",
+      "operationId": "getAppSetup",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules",
+      "operationId": "listApprovalRules",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules",
+      "operationId": "createApprovalRule",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules/{approvalRuleId}",
+      "operationId": "deleteApprovalRule",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules/{approvalRuleId}",
+      "operationId": "updateApprovalRule",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules/batch-create",
+      "operationId": "batchCreateApprovalRules",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules/replay",
+      "operationId": "replayApprovalRules",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/approval-rules/translate",
+      "operationId": "translateApprovalRules",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/approval-settings",
+      "operationId": "getApprovalSettings",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/approval-settings",
+      "operationId": "updateApprovalSettings",
+      "tag": "Approval rules",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/apps",
+      "operationId": "listApps",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps",
+      "operationId": "createApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}",
+      "operationId": "deleteApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}",
+      "operationId": "getApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}",
+      "operationId": "updateApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}",
+      "operationId": "replaceApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/account-mode",
+      "operationId": "setAppAccountMode",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/oauth-client",
+      "operationId": "setAppOAuthClient",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/refresh",
+      "operationId": "refreshApp",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection",
+      "operationId": "getSharedConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/authorizations",
+      "operationId": "getSharedConnectionAuthorizations",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/authorize",
+      "operationId": "authorizeSharedConnectionAction",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/confirm",
+      "operationId": "confirmSharedConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/connect",
+      "operationId": "connectSharedApp",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/disconnect",
+      "operationId": "disconnectSharedApp",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/shared-connection/recheck",
+      "operationId": "recheckSharedConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/team-grants",
+      "operationId": "getAppTeamGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/apps/{appId}/team-grants",
+      "operationId": "replaceAppTeamGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/attachments/{attachmentId}",
+      "operationId": "deleteAttachment",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/attachments/{attachmentId}",
+      "operationId": "getAttachment",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "304",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/audit-events",
+      "operationId": "listAuditEvents",
+      "tag": "Audit events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/audit-events/ask",
+      "operationId": "askAuditEvents",
+      "tag": "Audit events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/audit-events/export",
+      "operationId": "exportAuditEvents",
+      "tag": "Audit events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/audit-events/vocabulary",
+      "operationId": "getAuditEventVocabulary",
+      "tag": "Audit events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots",
+      "operationId": "listBots",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "hidden",
+          "in": "query",
+          "required": false
+        },
+        {
+          "name": "scope",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots",
+      "operationId": "createBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}",
+      "operationId": "deleteBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}",
+      "operationId": "getBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}",
+      "operationId": "updateBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/activity",
+      "operationId": "getBotActivity",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/apps",
+      "operationId": "listBotApps",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}",
+      "operationId": "getBotApp",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve",
+      "operationId": "approveBotApp",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/give",
+      "operationId": "giveBotApp",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/take-back",
+      "operationId": "takeBackBotApp",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/avatar",
+      "operationId": "updateBotAvatar",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/components",
+      "operationId": "listBotComponents",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/components/{componentId}",
+      "operationId": "withholdBotComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/components/{componentId}",
+      "operationId": "allowBotComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/components/{componentId}/call",
+      "operationId": "callComponentFunction",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/components/{componentId}/check",
+      "operationId": "checkBotComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/duplicate",
+      "operationId": "duplicateBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/follow-ups/{followUpId}/cancel",
+      "operationId": "cancelFollowUp",
+      "tag": "Follow-ups",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants",
+      "operationId": "listBotGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "kind",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants/{grantId}",
+      "operationId": "deleteBotGrant",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "grantId",
+          "in": "path",
+          "required": true
+        }
+      ],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants/{grantId}",
+      "operationId": "replaceBotGrant",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "grantId",
+          "in": "path",
+          "required": true
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants/batch-update",
+      "operationId": "batchUpdateBotGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants/replay",
+      "operationId": "replayBotGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/grants/translate",
+      "operationId": "translateBotGrants",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/handoff",
+      "operationId": "getBotHandoff",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/hide",
+      "operationId": "hideBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/learning-status",
+      "operationId": "getBotLearningStatus",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/lifecycle",
+      "operationId": "getBotLifecycle",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/memory-source-tools",
+      "operationId": "listMemorySourceTools",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/pause",
+      "operationId": "pauseBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/pin",
+      "operationId": "pinBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/report-decline",
+      "operationId": "reportBotDecline",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/reset",
+      "operationId": "resetBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/resume",
+      "operationId": "resumeBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/shared-use",
+      "operationId": "getBotSharedUse",
+      "tag": "Shared use",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/stop-handoff",
+      "operationId": "stopBotHandoff",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/unhide",
+      "operationId": "unhideBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/bots/{botId}/unpin",
+      "operationId": "unpinBot",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/boundaries",
+      "operationId": "getBoundaries",
+      "tag": "Boundaries",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/boundaries",
+      "operationId": "replaceBoundaries",
+      "tag": "Boundaries",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/boundaries/replay",
+      "operationId": "replayBoundaries",
+      "tag": "Boundaries",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/boundaries/translate",
+      "operationId": "translateBoundary",
+      "tag": "Boundaries",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/capabilities",
+      "operationId": "listCapabilities",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/capabilities/{capabilityId}",
+      "operationId": "updateCapability",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/capabilities/batch-update",
+      "operationId": "batchUpdateCapabilities",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/capabilities/preview",
+      "operationId": "previewCapabilityChanges",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/capabilities/translate",
+      "operationId": "translateCapabilityChanges",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/check-in-items",
+      "operationId": "listCheckInItems",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/dismiss",
+      "operationId": "dismissCheckInItem",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/check-in-items/{checkInItemId}/start",
+      "operationId": "startCheckInItem",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/check-in-usage",
+      "operationId": "getCheckInUsage",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "days",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/check-ins",
+      "operationId": "listCheckIns",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/check-ins",
+      "operationId": "createCheckIn",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "refuseExisting",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/check-ins/{checkInId}",
+      "operationId": "deleteCheckIn",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/check-ins/{checkInId}",
+      "operationId": "updateCheckIn",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/check-ins/{checkInId}/run",
+      "operationId": "runCheckIn",
+      "tag": "Check-ins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/components",
+      "operationId": "listComponents",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}",
+      "operationId": "deleteComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}",
+      "operationId": "getComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/draft",
+      "operationId": "replaceComponentDraft",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/functions",
+      "operationId": "listComponentFunctions",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/functions/{functionId}",
+      "operationId": "revokeComponentFunction",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/functions/{functionId}",
+      "operationId": "grantComponentFunction",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/publish",
+      "operationId": "publishComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/components/{componentId}/unpublish",
+      "operationId": "unpublishComponent",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/components/announce",
+      "operationId": "announceComponents",
+      "tag": "Components",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computer-actions",
+      "operationId": "listComputerActions",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers",
+      "operationId": "listComputers",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}",
+      "operationId": "getComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser",
+      "operationId": "getBotBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser/clear",
+      "operationId": "clearBotBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser/narration",
+      "operationId": "narrateInBotBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser/navigate",
+      "operationId": "navigateBotBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser/recording",
+      "operationId": "recordInBotBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/browser/tabs",
+      "operationId": "changeBotBrowserTabs",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/click",
+      "operationId": "clickComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control",
+      "operationId": "getComputerControl",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control/cancel",
+      "operationId": "cancelComputerControl",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control/release",
+      "operationId": "releaseComputerControl",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control/request",
+      "operationId": "requestComputerControl",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control/secret",
+      "operationId": "requestComputerSecret",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/control/take",
+      "operationId": "takeComputerControl",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/exec",
+      "operationId": "runComputerCommand",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/files/list",
+      "operationId": "listComputerFiles",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/files/read",
+      "operationId": "readComputerFile",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/files/write",
+      "operationId": "writeComputerFile",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/human-input/{kind}",
+      "operationId": "sendComputerHumanInput",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/human-input/secret",
+      "operationId": "supplyComputerSecret",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/key",
+      "operationId": "pressComputerKey",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/navigate",
+      "operationId": "navigateComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/page",
+      "operationId": "readComputerPage",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/page-frames/{toolCallId}",
+      "operationId": "getComputerPageFrame",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/screenshot",
+      "operationId": "getComputerScreenshot",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/scroll",
+      "operationId": "scrollComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/snapshot",
+      "operationId": "snapshotComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/type",
+      "operationId": "typeComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/{botId}/wake",
+      "operationId": "wakeComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/reset",
+      "operationId": "resetComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/stop",
+      "operationId": "stopComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/computers/update",
+      "operationId": "updateComputer",
+      "tag": "Computers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversation-threads",
+      "operationId": "createConversationThread",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversation-threads/{threadId}",
+      "operationId": "getConversationThread",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversations",
+      "operationId": "listConversations",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "q",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations",
+      "operationId": "createConversation",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}",
+      "operationId": "deleteConversation",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "discardFailedStart",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}",
+      "operationId": "getConversation",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}",
+      "operationId": "updateConversation",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/activity",
+      "operationId": "recordConversationActivity",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/attachments",
+      "operationId": "uploadConversationAttachment",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/join-tokens",
+      "operationId": "createConversationJoinToken",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/mark-read",
+      "operationId": "markConversationRead",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/members",
+      "operationId": "listConversationMembers",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/members",
+      "operationId": "addConversationMember",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/members/{memberId}",
+      "operationId": "removeConversationMember",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/messages",
+      "operationId": "listConversationMessages",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "botId",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/messages",
+      "operationId": "sendConversationMessage",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/signal-busy",
+      "operationId": "signalConversationBusy",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/voice-calls",
+      "operationId": "startVoiceCall",
+      "tag": "Voice",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/voice-sessions",
+      "operationId": "listVoiceSessions",
+      "tag": "Voice",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/{conversationId}/voice-sessions",
+      "operationId": "saveVoiceSession",
+      "tag": "Voice",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/conversations/route",
+      "operationId": "routeConversationMessage",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/credentials",
+      "operationId": "listCredentials",
+      "tag": "Credentials",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/credentials",
+      "operationId": "createCredential",
+      "tag": "Credentials",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/credentials/{credentialId}/revoke",
+      "operationId": "revokeCredential",
+      "tag": "Credentials",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/deployment",
+      "operationId": "getDeployment",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": ["200", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/github-event-sources",
+      "operationId": "listGithubEventSources",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/github-event-sources",
+      "operationId": "createGithubEventSource",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/github-event-sources/{githubEventSourceId}",
+      "operationId": "deleteGithubEventSource",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/goals",
+      "operationId": "listGoals",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals",
+      "operationId": "createGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}",
+      "operationId": "deleteGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}",
+      "operationId": "updateGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/complete",
+      "operationId": "completeGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/pause",
+      "operationId": "pauseGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/resume",
+      "operationId": "resumeGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/run",
+      "operationId": "runGoal",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/runs",
+      "operationId": "listGoalRuns",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers",
+      "operationId": "listGoalTriggers",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers",
+      "operationId": "createGoalTrigger",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}",
+      "operationId": "deleteGoalTrigger",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}",
+      "operationId": "updateGoalTrigger",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/disable",
+      "operationId": "disableGoalTrigger",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/enable",
+      "operationId": "enableGoalTrigger",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/replace-secret",
+      "operationId": "replaceGoalTriggerSecret",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/goals/{goalId}/triggers/{goalTriggerId}/secret",
+      "operationId": "getGoalTriggerSecret",
+      "tag": "Goals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/identity-providers",
+      "operationId": "listIdentityProviders",
+      "tag": "Identity providers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/identity-providers",
+      "operationId": "createIdentityProvider",
+      "tag": "Identity providers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/identity-providers/{identityProviderId}",
+      "operationId": "deleteIdentityProvider",
+      "tag": "Identity providers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/invitations",
+      "operationId": "listOrganizationInvitations",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/invitations",
+      "operationId": "createOrganizationInvitation",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/invitations/{invitationId}",
+      "operationId": "cancelOrganizationInvitation",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["204", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/linked-account-providers",
+      "operationId": "listLinkedAccountProviders",
+      "tag": "Linked accounts",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/members",
+      "operationId": "listOrganizationMembers",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/members/{personId}",
+      "operationId": "removeOrganizationMember",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/members/{personId}",
+      "operationId": "updateOrganizationMember",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/model-catalogue",
+      "operationId": "getModelCatalogue",
+      "tag": "Models",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/model-key",
+      "operationId": "getModelKey",
+      "tag": "Credentials",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/model-usage",
+      "operationId": "getModelUsage",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "days",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/network-policies",
+      "operationId": "listNetworkPolicies",
+      "tag": "Network policies",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/network-policies/{networkPolicyId}",
+      "operationId": "deleteNetworkPolicy",
+      "tag": "Network policies",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/network-policies/{networkPolicyId}",
+      "operationId": "replaceNetworkPolicy",
+      "tag": "Network policies",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/network-policies/replay",
+      "operationId": "replayNetworkPolicy",
+      "tag": "Network policies",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/network-policies/translate",
+      "operationId": "translateNetworkPolicy",
+      "tag": "Network policies",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/notification-transports",
+      "operationId": "listNotificationTransports",
+      "tag": "Notification settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/nudge-events",
+      "operationId": "recordNudgeEvent",
+      "tag": "Product events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people",
+      "operationId": "listPeople",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "search",
+          "in": "query",
+          "required": false
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}",
+      "operationId": "getPerson",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}",
+      "operationId": "updatePerson",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/api-keys",
+      "operationId": "listApiKeys",
+      "tag": "API keys",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/api-keys",
+      "operationId": "createApiKey",
+      "tag": "API keys",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/api-keys/{apiKeyId}",
+      "operationId": "deleteApiKey",
+      "tag": "API keys",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}",
+      "operationId": "getApprovalMode",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-preferences",
+      "operationId": "getApprovalPreferences",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-preferences",
+      "operationId": "updateApprovalPreferences",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-rules",
+      "operationId": "listPersonApprovalRules",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-rules",
+      "operationId": "createPersonApprovalRule",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-rules/{approvalRuleId}",
+      "operationId": "deletePersonApprovalRule",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approval-rules/{approvalRuleId}",
+      "operationId": "updatePersonApprovalRule",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approvals",
+      "operationId": "listApprovals",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/approvals/{approvalId}/decide",
+      "operationId": "decideApproval",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/bot-attention",
+      "operationId": "listBotAttention",
+      "tag": "Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/bot-notification-settings/{botId}",
+      "operationId": "getBotNotificationSettings",
+      "tag": "Notification settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/bot-notification-settings/{botId}",
+      "operationId": "updateBotNotificationSettings",
+      "tag": "Notification settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser",
+      "operationId": "getPersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/clear",
+      "operationId": "clearPersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/narration",
+      "operationId": "narrateInPersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/navigate",
+      "operationId": "navigatePersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/open",
+      "operationId": "openPersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/recording",
+      "operationId": "recordInPersonBrowser",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/browser/tabs",
+      "operationId": "changePersonBrowserTabs",
+      "tag": "Browsers",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/capabilities",
+      "operationId": "getPersonCapabilities",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/clear-team-bot-consents",
+      "operationId": "clearTeamBotConsents",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/computer-steps",
+      "operationId": "runComputerStep",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections",
+      "operationId": "listConnections",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}",
+      "operationId": "getConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/accounts",
+      "operationId": "listConnectedAccounts",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/accounts/{accountId}/disconnect",
+      "operationId": "disconnectConnectedAccount",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/accounts/{accountId}/make-default",
+      "operationId": "makeConnectedAccountDefault",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/authorizations",
+      "operationId": "getConnectionAuthorizations",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/authorize",
+      "operationId": "authorizeConnectionAction",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/confirm",
+      "operationId": "confirmConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/connect",
+      "operationId": "connectApp",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/disconnect",
+      "operationId": "disconnectApp",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/disconnect-preview",
+      "operationId": "getConnectionDisconnectPreview",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/connections/{appId}/recheck",
+      "operationId": "recheckConnection",
+      "tag": "Connections",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/conversation-grants",
+      "operationId": "listConversationGrants",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/conversation-grants/{conversationGrantId}",
+      "operationId": "deleteConversationGrant",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/deliveries",
+      "operationId": "listDeliveries",
+      "tag": "Deliveries",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/destinations",
+      "operationId": "listDestinations",
+      "tag": "Destinations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/destinations/{destinationId}",
+      "operationId": "deleteDestination",
+      "tag": "Destinations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/destinations/confirm-phone",
+      "operationId": "confirmPhoneDestination",
+      "tag": "Destinations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/destinations/link-chat",
+      "operationId": "linkChatDestination",
+      "tag": "Destinations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/destinations/verify-phone",
+      "operationId": "verifyPhoneDestination",
+      "tag": "Destinations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/devices",
+      "operationId": "listDevices",
+      "tag": "Devices",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/devices/{deviceId}",
+      "operationId": "deleteDevice",
+      "tag": "Devices",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/devices/{deviceId}",
+      "operationId": "registerDevice",
+      "tag": "Devices",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/giveable-apps",
+      "operationId": "listGiveableApps",
+      "tag": "Bot grants",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/host-access",
+      "operationId": "getHostAccess",
+      "tag": "Host access",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/host-access/grants",
+      "operationId": "createHostAccessGrant",
+      "tag": "Host access",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/host-access/grants/{hostAccessGrantId}",
+      "operationId": "deleteHostAccessGrant",
+      "tag": "Host access",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/host-access/stop",
+      "operationId": "stopHostAccess",
+      "tag": "Host access",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/instructions",
+      "operationId": "getStandingInstructions",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/instructions",
+      "operationId": "updateStandingInstructions",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}",
+      "operationId": "getLearnedSkill",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}",
+      "operationId": "updateLearnedSkill",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learned-skills/{skillName}/share",
+      "operationId": "requestSkillSharing",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-insights/{insightId}/evidence",
+      "operationId": "getPersonLearningEvidence",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-proposals",
+      "operationId": "listPersonLearningProposals",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "recordingTitle",
+          "in": "query",
+          "required": true
+        },
+        {
+          "name": "since",
+          "in": "query",
+          "required": true
+        }
+      ],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-proposals/{proposalId}",
+      "operationId": "getPersonLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-proposals/{proposalId}/approve",
+      "operationId": "approvePersonLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-proposals/{proposalId}/reject",
+      "operationId": "rejectPersonLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-review",
+      "operationId": "getPersonLearningReview",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-runs",
+      "operationId": "startPersonLearningRun",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-settings",
+      "operationId": "getPersonLearningSettings",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/learning-settings",
+      "operationId": "updatePersonLearningSettings",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/linked-accounts",
+      "operationId": "listLinkedAccounts",
+      "tag": "Linked accounts",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/linked-accounts/{linkedAccountId}",
+      "operationId": "deleteLinkedAccount",
+      "tag": "Linked accounts",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/linked-accounts/link",
+      "operationId": "linkAccount",
+      "tag": "Linked accounts",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memories",
+      "operationId": "listMemories",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memories",
+      "operationId": "createMemory",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memories/{memoryId}",
+      "operationId": "deleteMemory",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memories/{memoryId}",
+      "operationId": "updateMemory",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memory-sources",
+      "operationId": "listMemorySources",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memory-sources",
+      "operationId": "createMemorySource",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memory-sources/{memorySourceId}",
+      "operationId": "deleteMemorySource",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memory-sources/{memorySourceId}",
+      "operationId": "updateMemorySource",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/memory-sources/{memorySourceId}/sync",
+      "operationId": "syncMemorySource",
+      "tag": "Memory",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/model-choices/{conversationId}",
+      "operationId": "getModelChoice",
+      "tag": "Models",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/model-choices/{conversationId}",
+      "operationId": "replaceModelChoice",
+      "tag": "Models",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/notification-settings",
+      "operationId": "getNotificationSettings",
+      "tag": "Notification settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/notification-settings",
+      "operationId": "updateNotificationSettings",
+      "tag": "Notification settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/onboarding/advance",
+      "operationId": "advanceOnboarding",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/onboarding/complete",
+      "operationId": "completeOnboarding",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/preferences",
+      "operationId": "getPreferences",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/preferences",
+      "operationId": "updatePreferences",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/questions",
+      "operationId": "listQuestions",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/questions/{questionId}/dismiss",
+      "operationId": "dismissQuestion",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/questions/{questionId}/respond",
+      "operationId": "respondToQuestion",
+      "tag": "Approvals",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/recorder-connect-codes",
+      "operationId": "createRecorderConnectCode",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "429",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/recorder-connections",
+      "operationId": "listRecorderConnections",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/recorder-connections/{recorderConnectionId}",
+      "operationId": "deleteRecorderConnection",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/recording-titles",
+      "operationId": "getRecordingTitles",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "ids",
+          "in": "query",
+          "required": true
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/recordings",
+      "operationId": "listRecordings",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/restore-access",
+      "operationId": "restorePersonAccess",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/revoke-access",
+      "operationId": "revokePersonAccess",
+      "tag": "People",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/saved-logins",
+      "operationId": "listSavedLogins",
+      "tag": "Saved logins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/saved-logins/{savedLoginId}",
+      "operationId": "deleteSavedLogin",
+      "tag": "Saved logins",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sessions",
+      "operationId": "listSessions",
+      "tag": "Sessions",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sessions/{sessionId}",
+      "operationId": "deleteSession",
+      "tag": "Sessions",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests",
+      "operationId": "listSignInRequests",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests",
+      "operationId": "createSignInRequest",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}",
+      "operationId": "getSignInRequest",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/cancel",
+      "operationId": "cancelSignIn",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/code",
+      "operationId": "submitSignInCode",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/finish",
+      "operationId": "finishSignIn",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/submit",
+      "operationId": "submitSignIn",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/take-over",
+      "operationId": "takeOverSignIn",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/sign-in-requests/{signInRequestId}/use-saved",
+      "operationId": "useSavedLogin",
+      "tag": "Sign-in requests",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/people/{personId}/stop-computers",
+      "operationId": "stopPersonComputers",
+      "tag": "Capabilities",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/personal-learning-proposals",
+      "operationId": "listPersonalLearningProposals",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/product-events",
+      "operationId": "recordProductEvent",
+      "tag": "Product events",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/profile",
+      "operationId": "updateOrganization",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/reactions",
+      "operationId": "listReactions",
+      "tag": "Reactions",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [
+        {
+          "name": "threadId",
+          "in": "query",
+          "required": true
+        }
+      ],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/recorder-connections",
+      "operationId": "exchangeRecorderConnectCode",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "403",
+        "404",
+        "413",
+        "415",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/recorder-connections/current",
+      "operationId": "deleteCurrentRecorderConnection",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/recorder/activity",
+      "operationId": "reportRecorderActivity",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "415",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/recorder/learning",
+      "operationId": "getRecorderLearning",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "503", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/recorder/me",
+      "operationId": "getRecorderIdentity",
+      "tag": "Recorder",
+      "publicApi": true,
+      "requiresAuth": false,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "503", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance",
+      "operationId": "deleteReviewerGuidance",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance",
+      "operationId": "getReviewerGuidance",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance",
+      "operationId": "replaceReviewerGuidance",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance/check",
+      "operationId": "checkReviewerGuidance",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance/replay",
+      "operationId": "getReviewerGuidanceReplaySample",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/reviewer-guidance/replay",
+      "operationId": "replayReviewerGuidance",
+      "tag": "Reviewer guidance",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/routines",
+      "operationId": "listRoutines",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/routines",
+      "operationId": "createRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}",
+      "operationId": "deleteRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}",
+      "operationId": "updateRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}/pause",
+      "operationId": "pauseRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}/resume",
+      "operationId": "resumeRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}/run",
+      "operationId": "runRoutine",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/routines/{routineId}/runs",
+      "operationId": "listRoutineRuns",
+      "tag": "Routines",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings",
+      "operationId": "getOrganizationSettings",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/settings",
+      "operationId": "updateOrganizationSettings",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning",
+      "operationId": "getLearningSettings",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning",
+      "operationId": "updateLearningSettings",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/create-container",
+      "operationId": "createAutomaticLearningSpace",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/insights/{insightId}/evidence",
+      "operationId": "getLearningEvidence",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/overview",
+      "operationId": "getLearningOverview",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/proposals",
+      "operationId": "listLearningProposals",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/proposals/{proposalId}",
+      "operationId": "getLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/proposals/{proposalId}/approve",
+      "operationId": "approveLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/proposals/{proposalId}/reject",
+      "operationId": "rejectLearningProposal",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/runs",
+      "operationId": "listOrganizationLearningRuns",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/runs",
+      "operationId": "startOrganizationLearningRun",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "202",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "429",
+        "500",
+        "502",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/skills",
+      "operationId": "listPublishedSkills",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/settings/learning/skills/{skillName}",
+      "operationId": "getPublishedSkill",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/settings/stop-inactive-computers",
+      "operationId": "stopInactiveComputers",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/setup-checklist",
+      "operationId": "getSetupChecklist",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/setup-checklist/check",
+      "operationId": "checkSetup",
+      "tag": "Organization settings",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/shared-use-requests",
+      "operationId": "listSharedUseRequests",
+      "tag": "Shared use",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/shared-use-requests",
+      "operationId": "createSharedUseRequest",
+      "tag": "Shared use",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/shared-use-requests/{sharedUseRequestId}/approve",
+      "operationId": "approveSharedUseRequest",
+      "tag": "Shared use",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/shared-use-requests/{sharedUseRequestId}/decline",
+      "operationId": "declineSharedUseRequest",
+      "tag": "Shared use",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/shortened-tool-names",
+      "operationId": "getShortenedToolNames",
+      "tag": "Apps",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/skill-sharing-requests",
+      "operationId": "listSkillSharingRequests",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/skill-sharing-requests/{skillSharingRequestId}/approve",
+      "operationId": "approveSkillSharing",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/skill-sharing-requests/{skillSharingRequestId}/decline",
+      "operationId": "declineSkillSharing",
+      "tag": "Learning",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "413",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/skills",
+      "operationId": "listSkills",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/skills/{skillId}",
+      "operationId": "deleteSkill",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/skills/{skillId}",
+      "operationId": "getSkill",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/skills/{skillId}",
+      "operationId": "replaceSkill",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/skills/{skillId}/team-grants",
+      "operationId": "getSkillTeamGrants",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/skills/{skillId}/team-grants",
+      "operationId": "replaceSkillTeamGrants",
+      "tag": "Skills",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/tasks",
+      "operationId": "listTasks",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}",
+      "operationId": "getTask",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}/reopen",
+      "operationId": "reopenTask",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}/resolve",
+      "operationId": "resolveTask",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}/retry",
+      "operationId": "retryTask",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}/stop",
+      "operationId": "stopTask",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/tasks/{taskId}/turns",
+      "operationId": "listTaskTurns",
+      "tag": "Tasks",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/team-bots",
+      "operationId": "listTeamBots",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}",
+      "operationId": "unpublishTeamBot",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}",
+      "operationId": "getTeamBot",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}",
+      "operationId": "publishTeamBot",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}/answer-consent",
+      "operationId": "answerTeamBotConsent",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}/group-assignments/{group}",
+      "operationId": "unassignTeamBot",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/team-bots/{botId}/group-assignments/{group}",
+      "operationId": "assignTeamBot",
+      "tag": "Team Bots",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/teams",
+      "operationId": "listTeams",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/teams",
+      "operationId": "createTeam",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}",
+      "operationId": "deleteTeam",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}",
+      "operationId": "getTeam",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}",
+      "operationId": "updateTeam",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}/members",
+      "operationId": "listTeamMembers",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}/members/{memberId}",
+      "operationId": "removeTeamMember",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v2/organizations/{organizationId}/teams/{teamId}/members/{memberId}",
+      "operationId": "putTeamMember",
+      "tag": "Teams",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/transcriptions",
+      "operationId": "createTranscription",
+      "tag": "Conversations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "413",
+        "415",
+        "422",
+        "429",
+        "500",
+        "502",
+        "503",
+        "504",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/voice-configuration",
+      "operationId": "getVoiceConfiguration",
+      "tag": "Voice",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "500",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/what-if/ask",
+      "operationId": "askWhatIf",
+      "tag": "What-if",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "500",
+        "502",
+        "503",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/organizations/{organizationId}/what-if/check",
+      "operationId": "checkWhatIf",
+      "tag": "What-if",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/what-if/explanations/{auditEventId}",
+      "operationId": "explainAuditEvent",
+      "tag": "What-if",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "422", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/organizations/{organizationId}/what-if/vocabulary",
+      "operationId": "getWhatIfVocabulary",
+      "tag": "What-if",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/people/me/invitations",
+      "operationId": "listInvitations",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "500", "default"]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/people/me/invitations/{invitationId}",
+      "operationId": "getInvitation",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/people/me/invitations/{invitationId}/accept",
+      "operationId": "acceptInvitation",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "200",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/people/me/invitations/{invitationId}/decline",
+      "operationId": "declineInvitation",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "204",
+        "400",
+        "401",
+        "403",
+        "404",
+        "409",
+        "500",
+        "default"
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/people/me/organizations",
+      "operationId": "listOrganizations",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": ["200", "400", "401", "403", "404", "500", "default"]
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/people/me/organizations",
+      "operationId": "createOrganization",
+      "tag": "Organizations",
+      "publicApi": true,
+      "requiresAuth": true,
+      "parameters": [],
+      "responseStatuses": [
+        "201",
+        "400",
+        "401",
+        "403",
+        "409",
+        "500",
+        "503",
+        "default"
+      ]
+    }
+  ]
+}

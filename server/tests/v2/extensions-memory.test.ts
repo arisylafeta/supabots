@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as g from "../../../app/src/lib/api/generated/index.zod";
+import * as g from "./support/schemas";
 import { MemoryNotFoundError } from "../../src/memory/types";
 import {
   ADMIN,

@@ -310,7 +310,10 @@ for (const shape of UNREADABLE_SHAPES) {
  * pairs below are ADJACENT in the order, so a comparator running the other way fails every one of
  * them rather than only the one that happens to straddle the middle.
  */
-const SCHEME_PAIRS: { offered: string[]; preferred: string }[] = [
+const SCHEME_PAIRS: {
+  offered: string[];
+  preferred: "API_KEY" | "BEARER_TOKEN" | "BASIC";
+}[] = [
   { offered: ["BEARER_TOKEN", "API_KEY"], preferred: "API_KEY" },
   { offered: ["BASIC", "BEARER_TOKEN"], preferred: "BEARER_TOKEN" },
   { offered: ["BASIC_WITH_JWT", "BASIC"], preferred: "BASIC" },
@@ -453,7 +456,7 @@ test("the reason for an unsupported app names what only the managed list publish
 const PADDED_SCHEMES: {
   what: string;
   row: Record<string, unknown>;
-  connection: unknown;
+  connection: ReturnType<typeof connectionOf>;
 }[] = [
   {
     what: "a key",
@@ -1874,19 +1877,23 @@ const PROBE_CONSUMERS: Consumer<BrokeredProbe["outcome"]>[] = [
   },
 ];
 
-describe.each(SCHEME_KINDS)("a %s scheme", (kind) => {
-  for (const consumer of SCHEME_CONSUMERS) {
-    const cell = consumer.cells[kind];
-    test(`${consumer.name} ${cell.decides}`, cell.assert);
-  }
-});
+for (const kind of SCHEME_KINDS) {
+  describe(`a ${kind} scheme`, () => {
+    for (const consumer of SCHEME_CONSUMERS) {
+      const cell = consumer.cells[kind];
+      test(`${consumer.name} ${cell.decides}`, cell.assert);
+    }
+  });
+}
 
-describe.each(BROKERED_PROBE_OUTCOMES)("a probe that %s", (outcome) => {
-  for (const consumer of PROBE_CONSUMERS) {
-    const cell = consumer.cells[outcome as keyof typeof consumer.cells];
-    test(`${consumer.name} ${cell.decides}`, cell.assert);
-  }
-});
+for (const outcome of BROKERED_PROBE_OUTCOMES) {
+  describe(`a probe that ${outcome}`, () => {
+    for (const consumer of PROBE_CONSUMERS) {
+      const cell = consumer.cells[outcome];
+      test(`${consumer.name} ${cell.decides}`, cell.assert);
+    }
+  });
+}
 
 describe("scheme classifier coverage", () => {
   /**

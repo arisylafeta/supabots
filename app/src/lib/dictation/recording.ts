@@ -1,11 +1,11 @@
-import { createTranscription } from "@/lib/api/generated/conversations/conversations";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
 import {
   DICTATION_TIMEOUT_MS,
   dictationExtension,
   dictationMediaType,
   MAX_DICTATION_BYTES,
 } from "@openbot/shared/dictation";
+import { createTranscription } from "@/lib/api/domains/conversations";
+import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 export interface Recording {
   /** Shared with the visualizer; the recorder owns this stream's lifetime. */

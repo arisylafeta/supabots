@@ -518,10 +518,11 @@ describe("Hermes-grade delegate_subagent Pi tool", () => {
 
     try {
       const heavyTools = Array.from({ length: 140 }, (_, i) => ({
+        ref: `composio/action_${i}`,
         name: `mcp__composio__action_${i}`,
         description: `Action ${i}`,
         parameters: z.object({}),
-        execute: async () => ({ ok: true }),
+        execute: async () => JSON.stringify({ ok: true }),
       }));
 
       const agents = await buildAgents(
@@ -544,7 +545,7 @@ describe("Hermes-grade delegate_subagent Pi tool", () => {
         undefined,
         undefined,
         undefined,
-        { kind: "person", id: "user-1", name: "Ari" },
+        { kind: "person" },
         undefined,
         undefined,
         undefined,

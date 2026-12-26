@@ -4,7 +4,8 @@ import {
   getBotLifecycle,
   listBotAttention,
   resetBot,
-} from "@/lib/api/generated/bots/bots";
+} from "@/lib/api/domains/bots";
+import { getNotificationSettings } from "@/lib/api/domains/deliveries";
 import type {
   BotActivityItem,
   BotActivityItemKind,
@@ -13,8 +14,7 @@ import type {
   BotLifecycle as BotLifecycleModel,
   BotNotify as BotNotifyModel,
   BotResetCounts,
-} from "@/lib/api/generated/model";
-import { getNotificationSettings } from "@/lib/api/generated/notification-settings/notification-settings";
+} from "@/lib/api/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 /** How loudly one Bot may reach the signed-in person. Badges on the web always show. */

@@ -231,14 +231,18 @@ describe("standing instruction routes", () => {
     );
 
     await expect(
-      appWith(store, { as: MEMBER })
-        .request("http://openbot.local/api/settings/instructions")
-        .then((response) => response.json()),
+      Promise.resolve(
+        appWith(store, { as: MEMBER }).request(
+          "http://openbot.local/api/settings/instructions",
+        ),
+      ).then((response) => response.json()),
     ).resolves.toEqual({ instructions: "Write in British English." });
     await expect(
-      appWith(store, { as: OTHER })
-        .request("http://openbot.local/api/settings/instructions")
-        .then((response) => response.json()),
+      Promise.resolve(
+        appWith(store, { as: OTHER }).request(
+          "http://openbot.local/api/settings/instructions",
+        ),
+      ).then((response) => response.json()),
     ).resolves.toEqual({ instructions: "Answer in one paragraph." });
     expect(state).toEqual({
       [MEMBER.id]: "Write in British English.",
@@ -300,18 +304,18 @@ describe("standing instruction routes", () => {
     const app = appWith(undefined);
 
     await expect(
-      app
-        .request("http://openbot.local/api/settings/instructions")
-        .then((response) => response.status),
+      Promise.resolve(
+        app.request("http://openbot.local/api/settings/instructions"),
+      ).then((response) => response.status),
     ).resolves.toBe(503);
     await expect(
-      app
-        .request("http://openbot.local/api/settings/instructions", {
+      Promise.resolve(
+        app.request("http://openbot.local/api/settings/instructions", {
           method: "PUT",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ instructions: "Write in British English." }),
-        })
-        .then((response) => response.status),
+        }),
+      ).then((response) => response.status),
     ).resolves.toBe(503);
   });
 });

@@ -482,6 +482,7 @@ describe("tool chokepoint: MCP classification and drift guard characterization",
       description: "Read",
       effect: "read" as const,
       destructive: false,
+      inputSchema: {},
     };
     const pinned = mcpIntegrity.fingerprintTools([base]);
     expect(

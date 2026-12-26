@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getAppTeamGrants } from "@/lib/api/generated/bot-grants/bot-grants";
-import { getSkillTeamGrants } from "@/lib/api/generated/skills/skills";
+import { getAppTeamGrants } from "@/lib/api/domains/bot-grants";
+import { getSkillTeamGrants } from "@/lib/api/domains/skills";
 import { organizationId } from "@/lib/api/request";
 
 /**

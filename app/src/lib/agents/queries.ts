@@ -4,22 +4,16 @@ import {
   getBotHandoff,
   listBots,
   updateBotAvatar,
-} from "@/lib/api/generated/bots/bots";
-import type {
-  Bot,
-  BotHandoff,
-  BotVisibility,
-  ListBotsScope,
-} from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/bots";
+import { allPages, once } from "@/lib/api/every-page";
+import type { Bot, BotHandoff, ListBotsScope } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import {
   type BotAvatarDesign,
   completeLegacyBotAvatarMigration,
   syncBotAvatarsFromServer,
 } from "@/lib/settings/bot-avatars";
-
-export type AgentVisibility = BotVisibility;
 
 /**
  * A coworker as the browser sees it: the `Bot` of api/openapi.yaml, generated from the spec.
@@ -80,7 +74,7 @@ function migrateLegacyBotAvatar(
     organizationId(),
     bot.id,
     { avatarDesign, onlyIfUnset: true },
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
   )
     .then((response) => {
       completeLegacyBotAvatarMigration(bot.id, "succeeded");
@@ -102,24 +96,17 @@ async function everyBot(
   hidden: boolean,
   scope: ListBotsScope,
 ): Promise<AgentProfile[]> {
-  const bots: AgentProfile[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await listBots(
+  const bots = await allPages("bots", (p) =>
+    listBots(
       organizationId(),
       {
         ...(hidden ? { hidden } : {}),
         ...(scope === "caller" ? {} : { scope }),
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
+        ...p,
       },
       { fallback: "Couldn't load your Bots." },
-    );
-    bots.push(...page.bots);
-    if (cursor) seen.add(cursor);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor && !seen.has(cursor));
+    ),
+  );
   syncBotAvatarsFromServer(bots, migrateLegacyBotAvatar);
   return bots;
 }
@@ -153,22 +140,6 @@ export function agentQueryOptions(agentId: string) {
     },
     refetchOnWindowFocus: true,
   });
-}
-
-/**
- * Whether a Bot is, right now, not one this person can use: the read of it answers "not found".
- *
- * A verdict about this moment, asked when a message to the Bot was refused, so it is not cached and
- * it fails closed: only the API's own 404 says the Bot is gone. A read that could not be made, or a
- * server that broke, says nothing about the Bot, and answers false.
- */
-export async function botNoLongerUsable(agentId: string): Promise<boolean> {
-  try {
-    await getBot(organizationId(), agentId);
-    return false;
-  } catch (error) {
-    return error instanceof ClientError && error.status === 404;
-  }
 }
 
 export function agentHandoffQueryOptions(agentId: string) {

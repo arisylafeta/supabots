@@ -1411,7 +1411,7 @@ describe("pairing a package's coworkers with its skills", () => {
     // Same package, same skill still shipped, but the coworker no longer asks for it.
     const withoutIt = {
       ...loaded,
-      agents: [{ ...(loaded.agents[0] as never), skills: [] }],
+      agents: [{ ...loaded.agents[0]!, skills: [] }],
     } as typeof loaded;
     createdPackageIds.push(
       (await synchronizeTenantPackage(database, withoutIt)).id,
@@ -1489,7 +1489,7 @@ describe("pairing a package's coworkers with its skills", () => {
 
     const withoutIt = {
       ...loaded,
-      agents: [{ ...(loaded.agents[0] as never), skills: [] }],
+      agents: [{ ...loaded.agents[0]!, skills: [] }],
     } as typeof loaded;
     createdPackageIds.push(
       (await synchronizeTenantPackage(database, withoutIt)).id,

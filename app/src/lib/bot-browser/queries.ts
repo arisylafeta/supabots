@@ -1,6 +1,6 @@
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import { queryOptions } from "@tanstack/react-query";
-import { getBotBrowser } from "@/lib/api/generated/browsers/browsers";
+import { getBotBrowser } from "@/lib/api/domains/browsers";
 import { organizationId } from "@/lib/api/request";
 import { BROWSER_POLL_MS } from "@/lib/browser/queries";
 

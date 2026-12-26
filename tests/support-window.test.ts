@@ -164,9 +164,8 @@ describe("a minimum app version", () => {
 });
 
 describe("a deprecation's sunset", () => {
-  const spec = parse(readFileSync(join(root, "api", "openapi.yaml"), "utf8"), {
-    maxAliasCount: -1,
-  }) as {
+  const { buildDerivedOpenApiDocument } = require("../server/src/transport/openapi-registry");
+  const spec = buildDerivedOpenApiDocument() as {
     paths: Record<string, Record<string, Record<string, unknown>>>;
   };
   const path = "/api/v2/organizations/{organizationId}/deployment";

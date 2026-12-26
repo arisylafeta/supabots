@@ -34,7 +34,7 @@ export {
 } from "@openbot/shared/attachments";
 
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
-import { getGetAttachmentUrl } from "@/lib/api/generated/conversations/conversations";
+import { getGetAttachmentUrl } from "@/lib/api/domains/conversations";
 import { organizationId } from "@/lib/api/request";
 
 /**

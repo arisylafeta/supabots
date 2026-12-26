@@ -1,6 +1,6 @@
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { queryOptions } from "@tanstack/react-query";
-import { getPersonBrowser } from "@/lib/api/generated/browsers/browsers";
+import { getPersonBrowser } from "@/lib/api/domains/browsers";
 import { organizationId } from "@/lib/api/request";
 
 export const browserKeys = {

@@ -24,7 +24,7 @@ import {
   getBotsMock,
   getCreateBotMockHandler,
   getCreateBotResponseMock,
-} from "@/lib/api/generated/bots/bots.msw";
+} from "./support/api-mocks";
 import { settleReactWork } from "./settle-react-work";
 
 /**

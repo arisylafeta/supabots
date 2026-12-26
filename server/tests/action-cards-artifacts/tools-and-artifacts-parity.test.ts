@@ -46,19 +46,29 @@ describe("canonical defineTool() specs & KeyedEventHub adoption", () => {
     const propose = tools.find(
       (t) => t.definition.name === "propose_action_card",
     )!;
-    const res = (await propose.execute({
-      kind: "briefing",
-      headline: "Tool bridge works",
-    })) as { ok: boolean; card?: ActionCard };
+    const execCtx = {
+      toolCallId: "tc_1",
+      signal: new AbortController().signal,
+    };
+    const res = (await propose.execute(
+      {
+        kind: "briefing",
+        headline: "Tool bridge works",
+      },
+      execCtx,
+    )) as { ok: boolean; card?: ActionCard };
     expect(res.ok).toBe(true);
     expect(res.card?.headline).toBe("Tool bridge works");
 
     // Strict schema rejects unknown fields cleanly.
-    const bad = (await propose.execute({
-      kind: "briefing",
-      headline: "Strict check",
-      unknownProp: 123,
-    })) as { ok: boolean; error?: string };
+    const bad = (await propose.execute(
+      {
+        kind: "briefing",
+        headline: "Strict check",
+        unknownProp: 123,
+      },
+      execCtx,
+    )) as { ok: boolean; error?: string };
     expect(bad.ok).toBe(false);
   });
 
@@ -154,6 +164,7 @@ describe("artifact store split, defineTool() parity, and KeyedEventHub", () => {
       (t) => t.definition.name === "artifact_state",
     )!;
     const res = (await stateTool.execute(polluted, {
+      toolCallId: "tc_2",
       signal: new AbortController().signal,
     })) as { ok: boolean; error?: string };
     expect(res.ok).toBe(false);

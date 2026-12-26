@@ -10,8 +10,9 @@ import {
   disconnectConnectedAccount,
   disconnectSharedApp,
   makeConnectedAccountDefault,
-} from "@/lib/api/generated/connections/connections";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/connections";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { confirmOnReturn } from "./confirm-on-return";
 import {
@@ -127,19 +128,14 @@ async function confirmBrokeredConnection(
 ): Promise<BrokeredConnectionConfirmation> {
   const options = { fallback: "Couldn't confirm that connection." };
   const confirmShared = () =>
-    confirmSharedConnection(
-      organizationId(),
-      serverId,
-      { "Idempotency-Key": idempotencyKey() },
-      options,
-    );
+    confirmSharedConnection(organizationId(), serverId, once(), options);
   if (shared) return confirmShared();
   try {
     return await confirmConnection(
       organizationId(),
       "me",
       serverId,
-      { "Idempotency-Key": idempotencyKey() },
+      once(),
       options,
     );
   } catch (error) {
@@ -159,16 +155,16 @@ async function confirmBrokeredConnection(
 }
 
 /** Ask the vendor whether a brokered connection actually completed. */
-export function confirmBrokeredConnectionMutationOptions(
-  queryClient: QueryClient,
+export const confirmBrokeredConnectionMutationOptions = (
+  qc: QueryClient,
   shared?: boolean,
-) {
-  return mutationOptions({
-    mutationFn: (serverId: string) =>
-      confirmBrokeredConnection(serverId, shared),
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+) =>
+  invMut(
+    qc,
+    [pluginKeys.all],
+    (serverId: string) => confirmBrokeredConnection(serverId, shared),
+    "settled",
+  );
 
 /** Every disconnect of a person's own connection, so the app's page can stop reading it. */
 export const disconnectBrokeredMutationKey = [
@@ -214,11 +210,10 @@ export function disconnectBrokeredMutationOptions(
   return mutationOptions({
     mutationKey: disconnectBrokeredMutationKey,
     mutationFn: async (serverId: string) => {
-      const headers = { "Idempotency-Key": idempotencyKey() };
       const options = { fallback: "Couldn't disconnect that account." };
       await (shared
-        ? disconnectSharedApp(organizationId(), serverId, headers, options)
-        : disconnectApp(organizationId(), "me", serverId, headers, options));
+        ? disconnectSharedApp(organizationId(), serverId, once(), options)
+        : disconnectApp(organizationId(), "me", serverId, once(), options));
     },
     onSettled: (_result, error, serverId) =>
       error || shared
@@ -230,23 +225,22 @@ export function disconnectBrokeredMutationOptions(
 const ACCOUNT_FALLBACK = "Couldn't change that account.";
 
 /** Make one of the person's accounts at an app the one their Bots use when they name none. */
-export function setDefaultBrokeredAccountMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    mutationFn: async (variables: { serverId: string; accountId: string }) => {
+export const setDefaultBrokeredAccountMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [pluginKeys.all],
+    async (v: { serverId: string; accountId: string }) => {
       await makeConnectedAccountDefault(
         organizationId(),
         "me",
-        variables.serverId,
-        variables.accountId,
-        { "Idempotency-Key": idempotencyKey() },
+        v.serverId,
+        v.accountId,
+        once(),
         { fallback: ACCOUNT_FALLBACK },
       );
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+    "settled",
+  );
 
 /**
  * Disconnect one of the person's accounts at an app and keep the rest. The last one ends the
@@ -257,13 +251,13 @@ export function disconnectBrokeredAccountMutationOptions(
 ) {
   return mutationOptions({
     mutationKey: disconnectBrokeredAccountMutationKey,
-    mutationFn: (variables: { serverId: string; accountId: string }) =>
+    mutationFn: (v: { serverId: string; accountId: string }) =>
       disconnectConnectedAccount(
         organizationId(),
         "me",
-        variables.serverId,
-        variables.accountId,
-        { "Idempotency-Key": idempotencyKey() },
+        v.serverId,
+        v.accountId,
+        once(),
         { fallback: "Couldn't disconnect that account." },
       ),
     onSettled: (result, error, variables) =>

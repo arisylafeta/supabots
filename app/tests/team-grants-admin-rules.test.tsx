@@ -24,20 +24,20 @@ import { NetworkSection } from "@/components/admin/controls/computer-sections";
 import {
   getListCapabilitiesMockHandler,
   getUpdateCapabilityMockHandler,
-} from "@/lib/api/generated/capabilities/capabilities.msw";
+} from "./support/api-mocks";
 import type {
   Capability,
   NetworkPolicy,
   Team,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import {
   getDeleteNetworkPolicyMockHandler,
   getListNetworkPoliciesMockHandler,
   getReplaceNetworkPolicyMockHandler,
   getReplayNetworkPolicyMockHandler,
-} from "@/lib/api/generated/network-policies/network-policies.msw";
-import { getGetOrganizationSettingsMockHandler } from "@/lib/api/generated/organization-settings/organization-settings.msw";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
+} from "./support/api-mocks";
+import { getGetOrganizationSettingsMockHandler } from "./support/api-mocks";
+import { getListTeamsMockHandler } from "./support/api-mocks";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";

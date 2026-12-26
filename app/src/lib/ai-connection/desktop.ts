@@ -1,7 +1,4 @@
-import type {
-  AiConnectionLogin,
-  AiConnectionProvider,
-} from "@/lib/api/generated/model";
+import type { AiConnectionLogin, AiConnectionProvider } from "@/lib/api/models";
 import { invokeDesktop } from "@/lib/desktop/queries";
 
 /**

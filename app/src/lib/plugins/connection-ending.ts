@@ -1,5 +1,5 @@
 import { useMutationState, useQueryClient } from "@tanstack/react-query";
-import type { AccountDisconnection } from "@/lib/api/generated/model";
+import type { AccountDisconnection } from "@/lib/api/models";
 import {
   disconnectBrokeredAccountMutationKey,
   disconnectBrokeredMutationKey,

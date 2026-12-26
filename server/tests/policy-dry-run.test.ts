@@ -24,6 +24,8 @@ function event(
   return {
     id: overrides.id ?? "evt-1",
     actorUserId: null,
+    initiatorKind: "person",
+    initiatorId: null,
     eventType: overrides.eventType ?? "computer.action_allowed",
     targetType: "computer",
     targetId: "general-assistant",

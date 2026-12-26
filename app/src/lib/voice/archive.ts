@@ -1,7 +1,6 @@
 import type { ActivityMessage, Message } from "@openbot/shared/ag-ui-types";
 import type {
   SaveVoiceSessionInput,
-  VoiceSessionPage,
   VoiceSessionRecord,
 } from "@openbot/shared/voice-session";
 import {
@@ -9,12 +8,13 @@ import {
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import type { VoiceSession } from "@/lib/api/generated/model";
 import {
   listVoiceSessions,
   saveVoiceSession as saveVoiceSessionAtApi,
-} from "@/lib/api/generated/voice/voice";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/deliveries";
+import { allPages, once } from "@/lib/api/every-page";
+import type { VoiceSession } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { client } from "@/lib/client";
 import { queryClient } from "@/query-client";
@@ -97,32 +97,42 @@ export function voiceSessionsArchiveQueryOptions() {
   });
 }
 
+const durationSec = (startedAt: string, endedAt: string) =>
+  Math.max(0, Math.floor((Date.parse(endedAt) - Date.parse(startedAt)) / 1000));
+
+function mergeVoiceEntries(
+  saved: readonly VoiceSessionRecord[],
+  pending: readonly VoiceChatEntry[],
+): VoiceChatEntry[] {
+  const entries = new Map<string, VoiceChatEntry>(
+    saved.map((entry) => [entry.id, entry]),
+  );
+  for (const entry of pending)
+    if (entry.saveState !== "unsaved" || !entries.has(entry.id))
+      entries.set(entry.id, entry);
+  return [...entries.values()].sort(
+    (a, b) =>
+      a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id),
+  );
+}
+
 export function voiceSessionQueryOptions(channelId: string) {
   return queryOptions({
     queryKey: keys.saved(channelId),
-    /*
-     * A channel's history waits on this (see `historyIsLoading`), so a failure is final at once:
-     * retried, it held the conversation behind the placeholder for another second.
-     */
     retry: false,
     queryFn: async ({ signal }): Promise<VoiceSessionRecord[]> => {
-      const sessions: VoiceSessionRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const answered = await listVoiceSessions(
-          organizationId(),
-          channelId,
-          { limit: 50, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: "Could not load voice chats." },
-        );
-        const page: VoiceSessionPage = {
-          sessions: answered.sessions.map(recordOf),
-          nextCursor: answered.nextCursor,
-        };
-        sessions.push(...page.sessions);
-        for (const session of page.sessions) forgetVoiceCall(session);
-        cursor = page.nextCursor;
-      } while (cursor);
+      const sessions = (
+        await allPages(
+          "sessions",
+          (p) =>
+            listVoiceSessions(organizationId(), channelId, p, {
+              signal,
+              fallback: "Could not load voice chats.",
+            }),
+          50,
+        )
+      ).map(recordOf);
+      for (const session of sessions) forgetVoiceCall(session);
       return sessions;
     },
   });
@@ -142,12 +152,7 @@ export function saveVoiceSession(
 ): void {
   const pending: VoiceChatEntry = {
     ...input,
-    durationSeconds: Math.max(
-      0,
-      Math.floor(
-        (Date.parse(input.endedAt) - Date.parse(input.startedAt)) / 1000,
-      ),
-    ),
+    durationSeconds: durationSec(input.startedAt, input.endedAt),
     summary: null,
     summaryStatus: "failed",
     saveState: "saving",
@@ -165,24 +170,21 @@ export function saveVoiceSession(
     return;
   update(pending);
   const recoverable = rememberVoiceCall(input, ownerId);
-  // Errors are retained on the card for retry, including after navigating away and back.
   void (async () => {
     try {
       const { channelId, ...call } = input;
-      const payload = JSON.stringify(call);
-      // Sent as the page closes when it is small enough to be: a call ended by leaving is still kept.
       const saved = await saveVoiceSessionAtApi(
         organizationId(),
         channelId,
         call,
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         {
           fallback: "Could not save this voice chat.",
           signal: AbortSignal.timeout(30_000),
-          keepalive: new TextEncoder().encode(payload).byteLength < 60_000,
+          keepalive:
+            new TextEncoder().encode(JSON.stringify(call)).byteLength < 60_000,
         },
       );
-      // An answer with no call in it saved nothing to show, whatever its status.
       if (!saved?.session) throw new Error("Could not save this voice chat.");
       const session = recordOf(saved.session);
       forgetVoiceCall(session, ownerId);
@@ -190,7 +192,6 @@ export function saveVoiceSession(
         keys.saved(input.channelId),
         (entries) => upsert(entries, session),
       );
-      // Saved, with a summary still to come: the card says so, as the server does.
       update({
         ...session,
         ...(saved.notice === undefined ? {} : { saveError: saved.notice }),
@@ -224,12 +225,7 @@ export function useVoiceArchive(channelId: string) {
       initialData: (): VoiceChatEntry[] =>
         recoverVoiceCalls(channelId).map((call) => ({
           ...call,
-          durationSeconds: Math.max(
-            0,
-            Math.floor(
-              (Date.parse(call.endedAt) - Date.parse(call.startedAt)) / 1000,
-            ),
-          ),
+          durationSeconds: durationSec(call.startedAt, call.endedAt),
           summary: null,
           summaryStatus: "failed",
           saveState: "unsaved",
@@ -240,23 +236,9 @@ export function useVoiceArchive(channelId: string) {
     },
     queryClient,
   );
-  const entries = new Map<string, VoiceChatEntry>(
-    (saved.data ?? []).map((entry) => [entry.id, entry]),
-  );
-  for (const entry of pending)
-    if (entry.saveState !== "unsaved" || !entries.has(entry.id))
-      entries.set(entry.id, entry);
   return {
-    entries: [...entries.values()].sort(
-      (a, b) =>
-        a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id),
-    ),
+    entries: mergeVoiceEntries(saved.data ?? [], pending),
     error: saved.error,
-    /**
-     * The saved calls have not come back yet. A channel waits on this before showing its history,
-     * so a call card is never spliced into a conversation already on screen. False after a failed
-     * load too: the conversation is readable without its calls, and `error` says what went wrong.
-     */
     pending: saved.isPending,
   };
 }
@@ -269,19 +251,9 @@ export async function loadVoiceArchive(
 }
 
 export function cachedVoiceArchive(channelId: string): VoiceChatEntry[] {
-  const saved =
-    queryClient.getQueryData<VoiceSessionRecord[]>(keys.saved(channelId)) ?? [];
-  const entries = new Map<string, VoiceChatEntry>(
-    saved.map((entry) => [entry.id, entry]),
-  );
-  for (const entry of queryClient.getQueryData<VoiceChatEntry[]>(
-    keys.pending(channelId),
-  ) ?? [])
-    if (entry.saveState !== "unsaved" || !entries.has(entry.id))
-      entries.set(entry.id, entry);
-  return [...entries.values()].sort(
-    (a, b) =>
-      a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id),
+  return mergeVoiceEntries(
+    queryClient.getQueryData<VoiceSessionRecord[]>(keys.saved(channelId)) ?? [],
+    queryClient.getQueryData<VoiceChatEntry[]>(keys.pending(channelId)) ?? [],
   );
 }
 
@@ -365,7 +337,7 @@ export async function retryVoiceSessionSummary(
     organizationId(),
     channelId,
     payload,
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     {
       fallback: "Couldn't retry the summary.",
       signal: AbortSignal.timeout(30_000),

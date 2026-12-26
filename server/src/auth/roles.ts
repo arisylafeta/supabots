@@ -1,8 +1,9 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Database } from "../db/client";
 import { userRoles, users } from "../db/schema";
+import type { OpenBotRole } from "./types";
 
-export type OpenBotRole = "admin" | "user";
+export type { OpenBotRole };
 
 /**
  * Whether this address is an administrator by configuration.

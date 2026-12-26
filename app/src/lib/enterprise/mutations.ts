@@ -1,19 +1,18 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { agentKeys } from "@/lib/agents/queries";
 import {
-  stopPersonComputers,
-  updateCapability,
-} from "@/lib/api/generated/capabilities/capabilities";
-import type { CapabilityChangeScopeKind } from "@/lib/api/generated/model";
-import {
   deleteNetworkPolicy,
   replaceNetworkPolicy,
-} from "@/lib/api/generated/network-policies/network-policies";
+  stopPersonComputers,
+  updateCapability,
+} from "@/lib/api/domains/governance";
 import {
   stopInactiveComputers,
   updateOrganizationSettings,
-} from "@/lib/api/generated/organization-settings/organization-settings";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/org-settings";
+import { invMut, once } from "@/lib/api/every-page";
+import type { CapabilityChangeScopeKind } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { modelKeys } from "@/lib/models/queries";
 import {
@@ -27,20 +26,26 @@ import {
 
 const FALLBACK = "Couldn't save that setting. Try again.";
 
-function invalidateEnterprise(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: enterpriseKeys.all });
-}
-
 /** `allowed: null` removes the switch at that scope, so it inherits again. */
-export function setCapabilityMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const setCapabilityMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    /*
+     * A Bot's profile says whether its computer of its own is in effect, which is decided from its
+     * owner's "Isolated Bots" switch, so a switch changing is a change to Bots as well.
+     */
+    [enterpriseKeys.all, agentKeys.all],
+    async ({
+      scopeKind,
+      scopeId,
+      capability,
+      allowed,
+    }: {
       scopeKind: CapabilityChangeScopeKind;
       scopeId: string;
       capability: CapabilityKey;
       allowed: boolean | null;
     }) => {
-      const { scopeKind, scopeId, capability, allowed } = variables;
       // One level of one switch: the organization's, one role's by name, one team's by id, or one
       // directory group's by name.
       await updateCapability(
@@ -53,50 +58,39 @@ export function setCapabilityMutationOptions(queryClient: QueryClient) {
             : scopeKind === "team"
               ? { teams: { [scopeId]: allowed } }
               : { groups: { [scopeId]: allowed } },
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { fallback: FALLBACK },
       );
     },
-    /*
-     * A Bot's profile says whether its computer of its own is in effect, which is decided from its
-     * owner's "Isolated Bots" switch, so a switch changing is a change to Bots as well.
-     */
-    onSuccess: () =>
-      Promise.all([
-        invalidateEnterprise(queryClient),
-        queryClient.invalidateQueries({ queryKey: agentKeys.all }),
-      ]),
-  });
-}
+  );
 
-export function setEnterpriseSettingMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      key: keyof EnterpriseSettings;
-      value: unknown;
-    }) => {
-      await updateOrganizationSettings(
-        organizationId(),
-        { [variables.key]: variables.value },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      );
-    },
+export const setEnterpriseSettingMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
     /*
      * The model switch and allowlist change what the composer's picker offers, which the server
      * reads through them, so the picker's catalogue is asked again too.
      */
-    onSuccess: () =>
-      Promise.all([
-        invalidateEnterprise(queryClient),
-        queryClient.invalidateQueries({ queryKey: modelKeys.all }),
-      ]),
-  });
-}
+    [enterpriseKeys.all, modelKeys.all],
+    async (v: { key: keyof EnterpriseSettings; value: unknown }) => {
+      await updateOrganizationSettings(
+        organizationId(),
+        { [v.key]: v.value },
+        once(),
+        { fallback: FALLBACK },
+      );
+    },
+  );
 
-export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const setNetworkPolicyMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [enterpriseKeys.all],
+    async ({
+      scopeKind,
+      scopeId,
+      ...policy
+    }: {
       scopeKind: NetworkScopeKind;
       scopeId: string;
       mode: NetworkMode;
@@ -105,30 +99,26 @@ export function setNetworkPolicyMutationOptions(queryClient: QueryClient) {
       /** The sentence the list was written from, recorded with the save. */
       authoring?: { source: "english"; text: string };
     }) => {
-      const { scopeKind, scopeId, ...policy } = variables;
       await replaceNetworkPolicy(
         organizationId(),
         networkPolicyId(scopeKind, scopeId),
         policy,
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateEnterprise(queryClient),
-  });
-}
+  );
 
-export function removeNetworkPolicyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      scopeKind: NetworkScopeKind;
-      scopeId: string;
-    }) => {
+export const removeNetworkPolicyMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [enterpriseKeys.all],
+    async (v: { scopeKind: NetworkScopeKind; scopeId: string }) => {
       try {
         await deleteNetworkPolicy(
           organizationId(),
-          networkPolicyId(variables.scopeKind, variables.scopeId),
-          { "Idempotency-Key": idempotencyKey() },
+          networkPolicyId(v.scopeKind, v.scopeId),
+          once(),
           { fallback: FALLBACK },
         );
       } catch (error) {
@@ -141,39 +131,30 @@ export function removeNetworkPolicyMutationOptions(queryClient: QueryClient) {
         throw error;
       }
     },
-    onSuccess: () => invalidateEnterprise(queryClient),
-  });
-}
+  );
 
 /** Stop a member's Bots' computers. Disks are kept; each Bot starts fresh next session. */
-export function terminateMemberComputersMutationOptions() {
-  return mutationOptions({
-    mutationFn: async (
+export const terminateMemberComputersMutationOptions = () =>
+  mutationOptions({
+    mutationFn: (
       userId: string,
     ): Promise<{
       /** The computers stopped: `person:<id>`, and `bot:<id>` for each of their Bots' own. */
       stopped: string[];
       failed: { computer: string; reason: string }[];
     }> =>
-      stopPersonComputers(
-        organizationId(),
-        userId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Could not stop that person's computers" },
-      ),
+      stopPersonComputers(organizationId(), userId, once(), {
+        fallback: "Could not stop that person's computers",
+      }),
   });
-}
 
-export function terminateInactiveComputersMutationOptions() {
-  return mutationOptions({
+export const terminateInactiveComputersMutationOptions = () =>
+  mutationOptions({
     mutationFn: (): Promise<{ stopped: string[] }> =>
-      stopInactiveComputers(
-        organizationId(),
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Could not sweep inactive computers" },
-      ),
+      stopInactiveComputers(organizationId(), once(), {
+        fallback: "Could not sweep inactive computers",
+      }),
   });
-}
 
 /**
  * A network policy's address in the API: `organization`, `team:` and the team's id, or `group:` and

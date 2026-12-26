@@ -29,7 +29,11 @@ const channelStore = createChannelStore(
   createThreadIdentity("voice-preview-test"),
 );
 const store = createVoiceSessionStore(database, channelStore);
-const owner = { id: `voice-preview-${randomUUID()}`, role: "user" } as const;
+const owner = {
+  id: `voice-preview-${randomUUID()}`,
+  email: "voice-preview@openbot.test",
+  role: "user",
+} as const;
 const channelIds: string[] = [];
 let agentId: string;
 const hub = createChannelEventHub();

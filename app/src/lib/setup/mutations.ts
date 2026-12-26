@@ -1,23 +1,16 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { checkSetup } from "@/lib/api/generated/organization-settings/organization-settings";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import type { QueryClient } from "@tanstack/react-query";
+import { checkSetup } from "@/lib/api/domains/org-settings";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { type SetupChecklist, setupKeys } from "./queries";
 
-/**
- * "Check again": the server asks Intelligence, the model provider and the computers again, then
- * answers. Asking them is the server's job, and it holds the keys; the browser only says when.
- *
- * Invalidated rather than written into the cache, as every write here is. The read that follows is
- * answered from what the check just learned, so it costs a round trip and no second check.
- */
-export function recheckSetupMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (): Promise<SetupChecklist> =>
-      checkSetup(
-        organizationId(),
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't check your setup." },
-      ) as Promise<SetupChecklist>,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: setupKeys.all }),
-  });
-}
+/** Re-probe deployment setup on the server and invalidate the cached checklist. */
+export const recheckSetupMutationOptions = (queryClient: QueryClient) =>
+  invMut(
+    queryClient,
+    [setupKeys.all],
+    (): Promise<SetupChecklist> =>
+      checkSetup(organizationId(), once(), {
+        fallback: "Couldn't check your setup.",
+      }),
+  );

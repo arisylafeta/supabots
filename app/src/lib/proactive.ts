@@ -12,7 +12,8 @@ import {
   runCheckIn,
   startCheckInItem,
   updateCheckIn,
-} from "@/lib/api/generated/check-ins/check-ins";
+} from "@/lib/api/domains/work";
+import { allPages, invMut, once } from "@/lib/api/every-page";
 import type {
   LastCheckIn as ApiLastCheckIn,
   CheckIn,
@@ -20,8 +21,8 @@ import type {
   CheckInRunAnswer,
   CreateCheckInRequest,
   UpdateCheckInRequest,
-} from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { everyPage } from "@/lib/routines/queries";
 import { taskKeys } from "@/lib/tasks/queries";
@@ -127,21 +128,14 @@ export const proactiveSuggestionsQueryOptions = () =>
   queryOptions({
     queryKey: proactiveKeys.suggestions,
     queryFn: ({ signal }): Promise<ProactiveSuggestion[]> =>
-      everyPage(async (params) => {
-        const page = await listCheckInItems(organizationId(), params, {
+      allPages("checkInItems", (p) =>
+        listCheckInItems(organizationId(), p, {
           signal,
           fallback: "Couldn't load what your Bots found",
-        });
-        return { items: page.checkInItems, nextCursor: page.nextCursor };
-      }),
+        }),
+      ),
     refetchInterval: 30_000,
   });
-
-/**
- * A fresh key for each write a person asks for. TanStack does not retry a mutation, so each attempt
- * is a new write; a retry of the same write would reuse its key.
- */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
 /**
  * A check-in for a Bot. One on a thing the Bot already watches (the same link, or the same subject)
@@ -184,50 +178,42 @@ export const resolveSuggestion = async (
   id: string,
   action: "start" | "dismiss",
 ): Promise<void> => {
-  if (action === "start")
-    await startCheckInItem(organizationId(), id, once(), {
-      fallback: "Couldn't start this. Try again.",
-    });
-  else
-    await dismissCheckInItem(organizationId(), id, once(), {
-      fallback: "Couldn't hide this. Try again.",
-    });
+  await (action === "start" ? startCheckInItem : dismissCheckInItem)(
+    organizationId(),
+    id,
+    once(),
+    {
+      fallback:
+        action === "start"
+          ? "Couldn't start this. Try again."
+          : "Couldn't hide this. Try again.",
+    },
+  );
 };
 
 /** A setting's check-ins produce items, so a change to either refreshes both. */
-const settleProactive = (queryClient: QueryClient) => () =>
-  Promise.all([
-    queryClient.invalidateQueries({ queryKey: proactiveKeys.settings }),
-    queryClient.invalidateQueries({ queryKey: proactiveKeys.suggestions }),
-  ]);
+const PROACTIVE_KEYS = [
+  proactiveKeys.settings,
+  proactiveKeys.suggestions,
+] as const;
 
 /**
  * Start an item as a task, or Hide it. Either takes it off every list at once: the Bots page, the
  * Bot's page and the skins all read the one suggestions query. Start also opens a task, and both move
  * the counts on the sidebar's badge, so the tasks and the attention counts are read again too.
  */
-export const resolveSuggestionMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({ id, action }: { id: string; action: "start" | "dismiss" }) =>
+export const resolveSuggestionMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [...PROACTIVE_KEYS, taskKeys.all, botLifecycleKeys.attention],
+    ({ id, action }: { id: string; action: "start" | "dismiss" }) =>
       resolveSuggestion(id, action),
-    onSuccess: () =>
-      Promise.all([
-        settleProactive(queryClient)(),
-        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
-        queryClient.invalidateQueries({
-          queryKey: botLifecycleKeys.attention,
-        }),
-      ]),
-  });
+  );
 
-export const createProactiveSettingMutationOptions = (
-  queryClient: QueryClient,
-) =>
-  mutationOptions({
-    mutationFn: (input: Parameters<typeof createProactiveSetting>[0]) =>
-      createProactiveSetting(input),
-    onSuccess: settleProactive(queryClient),
-  });
+export const createProactiveSettingMutationOptions = (qc: QueryClient) =>
+  invMut(qc, PROACTIVE_KEYS, (input: CreateCheckInRequest) =>
+    createProactiveSetting(input),
+  );
 
 /** What can be done to one Bot's check-ins from its row. */
 export type ProactiveChange =
@@ -242,9 +228,7 @@ export const changeProactiveSettingMutationKey = [
   "change",
 ] as const;
 
-export const changeProactiveSettingMutationOptions = (
-  queryClient: QueryClient,
-) =>
+export const changeProactiveSettingMutationOptions = (qc: QueryClient) =>
   mutationOptions({
     mutationKey: changeProactiveSettingMutationKey,
     /** Run now's answer, for the row to say what became of it; nothing for any other change. */
@@ -266,5 +250,8 @@ export const changeProactiveSettingMutationOptions = (
         );
       return null;
     },
-    onSuccess: settleProactive(queryClient),
+    onSuccess: () =>
+      Promise.all(
+        PROACTIVE_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })),
+      ),
   });

@@ -148,7 +148,6 @@ function makeMcpTool(
       `Run ${action} in connected ${app} workspace with structured parameters.`,
     promptSnippet: `Run ${action} on ${app}.`,
     access: "read",
-    dataTrust: "external-untrusted",
     input: z
       .object({
         query: z.string().trim().min(1).max(200).optional(),
@@ -438,7 +437,6 @@ describe("Closed-universe security & anti-smuggling invariants", () => {
       description: "Fetch remote text.",
       promptSnippet: "Fetch remote text.",
       access: "read",
-      dataTrust: "external-untrusted",
       input: z.object({}).strict(),
       async execute() {
         return {

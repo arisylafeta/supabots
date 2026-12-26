@@ -3,6 +3,7 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@/lib/api/generated/*": ["./src/lib/api/compat/*"],
       "@/*": ["./src/*"],
       "supabots-avatars": ["../packages/avatars/src/index.ts"]
     },

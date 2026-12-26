@@ -5,34 +5,33 @@ import {
   queryOptions,
   useQuery,
 } from "@tanstack/react-query";
-import type { UpdatePreferencesRequest } from "@/lib/api/generated/model";
-import {
-  getPreferences,
-  updatePreferences,
-} from "@/lib/api/generated/people/people";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { getPreferences, updatePreferences } from "@/lib/api/domains/people";
+import { once } from "@/lib/api/every-page";
+import type { UpdatePreferencesRequest } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { getSkinId, setSkin } from "@/skins/store";
 import { settingsKeys } from "./queries";
 
 export type { MessageListEmphasis } from "@openbot/shared/user-preferences";
 
-/** Change the preferences sent, keep the rest, and answer every one as saved. */
 function savePreferences(
+  userId: string | undefined,
   preferences: Partial<UserPreferences>,
   fallback: string,
 ): Promise<UserPreferences> {
+  if (!userId) throw new Error("Sign in to save your preferences.");
   return updatePreferences(
     organizationId(),
     "me",
     preferences as UpdatePreferencesRequest,
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     { fallback },
   );
 }
 
-export function userPreferencesQueryOptions(userId: string | undefined) {
-  return queryOptions({
+export const userPreferencesQueryOptions = (userId: string | undefined) =>
+  queryOptions({
     queryKey: [...settingsKeys.all, "preferences", userId] as const,
     enabled: Boolean(userId),
     queryFn: ({ signal }): Promise<UserPreferences> =>
@@ -41,7 +40,6 @@ export function userPreferencesQueryOptions(userId: string | undefined) {
         fallback: "Could not load your preferences",
       }),
   });
-}
 
 export function useUserPreferences() {
   const { data: user } = useQuery(currentUserQueryOptions());
@@ -51,150 +49,80 @@ export function useUserPreferences() {
   };
 }
 
-export function useMessageListEmphasis() {
-  return useUserPreferences().data?.messageListEmphasis ?? "agent";
-}
+export const useMessageListEmphasis = () =>
+  useUserPreferences().data?.messageListEmphasis ?? "agent";
 
-/**
- * Close the self-host banner for this person, on every device they sign in from.
- *
- * Patched in onMutate so the bar is gone the moment the button is pressed, and put back if the save
- * fails, because a banner that vanished and then reappeared on the next load would read as ignoring
- * the click. The reply seeds the cache with what the server stored.
- */
-export function dismissSelfHostBannerMutationOptions(
-  queryClient: QueryClient,
-  userId: string | undefined,
-) {
-  const queryKey = userPreferencesQueryOptions(userId).queryKey;
-  return mutationOptions({
-    mutationFn: (): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
-      return savePreferences(
-        { selfHostBannerDismissed: true },
-        "Could not save your preferences",
-      );
-    },
-    onMutate: () => {
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous) {
-        queryClient.setQueryData(queryKey, {
-          ...previous,
-          selfHostBannerDismissed: true,
-        });
-      }
-      return { previous };
-    },
-    onError: (_error, _variables, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(queryKey, context.previous);
-    },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
-  });
-}
-
-/**
- * Answer a notice for this person (a nudge, `lib/notices.ts`), on every device they sign in from.
- * Either answer is the same answer: never show it again. The server adds the id to the ones already
- * dismissed, so two devices answering two notices at once both stay answered.
- *
- * Patched in onMutate like the self-host banner's, so the card is gone the moment it is pressed,
- * and put back if the save fails. A card that vanished and came back on the next load would read
- * as ignoring the click.
- */
+/** Dismiss a notice optimistically and roll back if the save fails. */
 export function dismissNoticeMutationOptions(
-  queryClient: QueryClient,
+  qc: QueryClient,
   userId: string | undefined,
 ) {
   const queryKey = userPreferencesQueryOptions(userId).queryKey;
   return mutationOptions({
-    mutationFn: (notice: string): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
-      return savePreferences(
+    mutationFn: (notice: string): Promise<UserPreferences> =>
+      savePreferences(
+        userId,
         { dismissedNotices: [notice] },
         "Could not save your preferences",
-      );
-    },
+      ),
     onMutate: (notice) => {
-      const previous = queryClient.getQueryData(queryKey);
+      const previous = qc.getQueryData(queryKey);
       if (previous) {
-        queryClient.setQueryData(queryKey, {
+        qc.setQueryData(queryKey, {
           ...previous,
           dismissedNotices: [...(previous.dismissedNotices ?? []), notice],
-          noticesDue: (previous.noticesDue ?? []).filter(
-            (due) => due !== notice,
-          ),
+          noticesDue: (previous.noticesDue ?? []).filter((d) => d !== notice),
         });
       }
       return { previous };
     },
-    onError: (_error, _variables, context) => {
-      if (context?.previous)
-        queryClient.setQueryData(queryKey, context.previous);
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(queryKey, ctx.previous);
     },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    onSuccess: (prefs) => qc.setQueryData(queryKey, prefs),
   });
 }
 
-export function saveUserPreferencesMutationOptions(
-  queryClient: QueryClient,
+export const saveUserPreferencesMutationOptions = (
+  qc: QueryClient,
   userId: string | undefined,
-) {
-  return mutationOptions({
-    mutationFn: (
-      preferences: Partial<UserPreferences>,
-    ): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
-      return savePreferences(preferences, "Could not save your preferences");
-    },
-    onSuccess: (preferences) =>
-      queryClient.setQueryData(
-        userPreferencesQueryOptions(userId).queryKey,
-        preferences,
-      ),
+) =>
+  mutationOptions({
+    mutationFn: (prefs: Partial<UserPreferences>): Promise<UserPreferences> =>
+      savePreferences(userId, prefs, "Could not save your preferences"),
+    onSuccess: (prefs) =>
+      qc.setQueryData(userPreferencesQueryOptions(userId).queryKey, prefs),
   });
-}
 
-/** Held while a skin save is out, so the account sync can tell its own write from a stale read. */
 export const saveSkinMutationKey = [
   ...settingsKeys.all,
   "preferences",
   "skin",
 ] as const;
 
-/**
- * Choose how OpenBot looks for this person, on every device they sign in from.
- *
- * The skin is drawn the moment it is picked, and the cached preferences are patched to match, so
- * `SkinAccountSync` agrees with the picker while the save is out. A read already in flight is
- * cancelled first, or it would land the old skin over the new one. A failed save puts back both the
- * skin and the cache, and the picker says so. The reply seeds the cache with what the server stored.
- */
+/** Save UI skin optimistically across devices and roll back on failure. */
 export function saveSkinMutationOptions(
-  queryClient: QueryClient,
+  qc: QueryClient,
   userId: string | undefined,
 ) {
   const queryKey = userPreferencesQueryOptions(userId).queryKey;
   return mutationOptions({
     mutationKey: saveSkinMutationKey,
-    mutationFn: (skin: SkinId): Promise<UserPreferences> => {
-      if (!userId) throw new Error("Sign in to save your preferences.");
-      return savePreferences({ skin }, "Could not save your skin");
-    },
+    mutationFn: (skin: SkinId): Promise<UserPreferences> =>
+      savePreferences(userId, { skin }, "Could not save your skin"),
     onMutate: async (skin) => {
       const previousSkin = getSkinId();
       setSkin(skin);
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData(queryKey);
-      if (previous) queryClient.setQueryData(queryKey, { ...previous, skin });
+      await qc.cancelQueries({ queryKey });
+      const previous = qc.getQueryData(queryKey);
+      if (previous) qc.setQueryData(queryKey, { ...previous, skin });
       return { previous, previousSkin };
     },
-    onError: (_error, _skin, context) => {
-      if (!context) return;
-      if (context.previous)
-        queryClient.setQueryData(queryKey, context.previous);
-      setSkin(context.previousSkin);
+    onError: (_e, _s, ctx) => {
+      if (!ctx) return;
+      if (ctx.previous) qc.setQueryData(queryKey, ctx.previous);
+      setSkin(ctx.previousSkin);
     },
-    onSuccess: (preferences) => queryClient.setQueryData(queryKey, preferences),
+    onSuccess: (prefs) => qc.setQueryData(queryKey, prefs),
   });
 }

@@ -1,16 +1,17 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   pauseBot,
   resetBot,
   resumeBot,
   stopBotHandoff,
-} from "@/lib/api/generated/bots/bots";
-import { cancelFollowUp } from "@/lib/api/generated/follow-ups/follow-ups";
+} from "@/lib/api/domains/bots";
 import {
   updateBotNotificationSettings,
   updateNotificationSettings,
-} from "@/lib/api/generated/notification-settings/notification-settings";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/deliveries";
+import { cancelFollowUp } from "@/lib/api/domains/work";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import {
   type BotLifecycle,
@@ -22,117 +23,83 @@ import {
 } from "./queries";
 
 const FALLBACK = "Bot operation failed";
+const mut = <V, R>(qc: QueryClient, fn: (v: V) => Promise<R>) =>
+  invMut(qc, [botLifecycleKeys.all], fn);
 
-/** A fresh key for each write a person asks for, as `once` in lib/agents/mutations.ts. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
-/** Everything here moves badges, Activity and state together, so all of it is refetched. */
-function invalidateLifecycle(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: botLifecycleKeys.all });
-}
-
-export function setBotPausedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      agentId: string;
-      paused: boolean;
-    }): Promise<BotLifecycle> =>
-      variables.paused
+export const setBotPausedMutationOptions = (qc: QueryClient) =>
+  mut(
+    qc,
+    async (v: { agentId: string; paused: boolean }): Promise<BotLifecycle> =>
+      v.paused
         ? (
-            await pauseBot(organizationId(), variables.agentId, once(), {
+            await pauseBot(organizationId(), v.agentId, once(), {
               fallback: FALLBACK,
             })
           ).lifecycle
-        : resumeBot(organizationId(), variables.agentId, once(), {
+        : resumeBot(organizationId(), v.agentId, once(), {
             fallback: FALLBACK,
           }),
-    onSuccess: () => invalidateLifecycle(queryClient),
-  });
-}
+  );
 
 /** How much one Bot may reach the person: their own setting for that Bot, through the API. */
-export function setBotNotifyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (variables: { agentId: string; notify: BotNotify }) =>
-      updateBotNotificationSettings(
-        organizationId(),
-        "me",
-        variables.agentId,
-        { notify: variables.notify },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      ),
-    onSuccess: () => invalidateLifecycle(queryClient),
-  });
-}
+export const setBotNotifyMutationOptions = (qc: QueryClient) =>
+  mut(qc, (v: { agentId: string; notify: BotNotify }) =>
+    updateBotNotificationSettings(
+      organizationId(),
+      "me",
+      v.agentId,
+      { notify: v.notify },
+      once(),
+      { fallback: FALLBACK },
+    ),
+  );
 
-export function resetBotMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (agentId: string): Promise<ResetPlan> =>
+export const resetBotMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    // Conversations were deleted; the roster has to drop them.
+    [botLifecycleKeys.all, channelKeys.all],
+    async (agentId: string): Promise<ResetPlan> =>
       (
         await resetBot(
           organizationId(),
           agentId,
           { validateOnly: false },
           once(),
-          {
-            fallback: "Could not reset this Bot",
-          },
+          { fallback: "Could not reset this Bot" },
         )
       ).deleted,
-    onSuccess: async () => {
-      await invalidateLifecycle(queryClient);
-      // Conversations were deleted; the roster has to drop them.
-      await queryClient.invalidateQueries({ queryKey: channelKeys.all });
-    },
-  });
-}
+  );
 
-export function stopHandoffMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { agentId: string; id: string }) => {
-      await stopBotHandoff(
-        organizationId(),
-        variables.agentId,
-        { handoffId: variables.id },
-        once(),
-        { fallback: "Could not stop the delegated task" },
-      );
-    },
-    onSuccess: () => invalidateLifecycle(queryClient),
+export const stopHandoffMutationOptions = (qc: QueryClient) =>
+  mut(qc, async (v: { agentId: string; id: string }) => {
+    await stopBotHandoff(
+      organizationId(),
+      v.agentId,
+      { handoffId: v.id },
+      once(),
+      { fallback: "Could not stop the delegated task" },
+    );
   });
-}
 
-export function cancelFollowUpMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { agentId: string; id: string }) => {
-      await cancelFollowUp(
-        organizationId(),
-        variables.agentId,
-        variables.id,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Could not cancel the follow-up" },
-      );
-    },
-    onSuccess: () => invalidateLifecycle(queryClient),
+export const cancelFollowUpMutationOptions = (qc: QueryClient) =>
+  mut(qc, async (v: { agentId: string; id: string }) => {
+    await cancelFollowUp(organizationId(), v.agentId, v.id, once(), {
+      fallback: "Could not cancel the follow-up",
+    });
   });
-}
 
-export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      kind: UpdateKind;
-      transports: UpdateTransport[] | "all";
-    }) => {
+export const setUpdateRoutingMutationOptions = (qc: QueryClient) =>
+  mut(
+    qc,
+    async (v: { kind: UpdateKind; transports: UpdateTransport[] | "all" }) => {
       // One kind at a time, so a change on one device keeps the kinds another changed.
       await updateNotificationSettings(
         organizationId(),
         "me",
-        { routing: { [variables.kind]: variables.transports } },
-        { "Idempotency-Key": idempotencyKey() },
+        { routing: { [v.kind]: v.transports } },
+        once(),
         { fallback: "Could not save where updates go" },
       );
     },
-    onSuccess: () => invalidateLifecycle(queryClient),
-  });
-}
+  );

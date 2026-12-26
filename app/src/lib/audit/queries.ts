@@ -4,12 +4,12 @@ import {
   exportAuditEvents,
   getAuditEventVocabulary,
   listAuditEvents,
-} from "@/lib/api/generated/audit-events/audit-events";
+} from "@/lib/api/domains/enterprise";
 import type {
   AuditVocabulary as ApiAuditVocabulary,
   ExportAuditEventsParams,
   ListAuditEventsParams,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 
 export const auditKeys = {

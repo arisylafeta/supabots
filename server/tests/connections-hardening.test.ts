@@ -25,14 +25,23 @@ function createTestServerApp(storeOverrides: Partial<PluginStore>) {
     routes,
     store,
     requireUser: async (c, next) => {
-      c.set("actor", { id: "admin_1", role: "admin" });
+      c.set("actor", {
+        id: "admin_1",
+        email: "admin@example.com",
+        role: "admin",
+      });
       await next();
     },
-    activeProvider: () => undefined,
-    activeVendor: () => "composio",
-    appOfUrl: () => undefined,
+    activeProvider: "composio",
+    activeVendor: "composio",
+    appOfUrl: () => null,
     actorEmail: () => "admin@example.com",
-    skillActor: () => ({ id: "admin_1", role: "admin" }),
+    skillActor: () => ({ id: "admin_1", isAdmin: true }),
+    canUseBot: async () => true,
+    connect: undefined,
+    composio: undefined,
+    shared: undefined,
+    skillRefusal: async () => null,
   };
 
   mountServerRoutes(ctx);

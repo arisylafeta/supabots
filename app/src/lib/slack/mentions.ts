@@ -1,9 +1,9 @@
-import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 import {
   type SlackNames,
   slackMentionsAsNames,
   slackNamesFrom,
 } from "@openbot/shared/slack-mentions";
+import { asText, withoutUntrustedEnvelope } from "@/lib/plugins/tool-result";
 
 /*
  * Slack's mention markup in a Bot's text, shown as names. What a mention is, how a name is found for

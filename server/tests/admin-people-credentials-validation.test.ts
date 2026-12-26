@@ -41,15 +41,14 @@ function appWith(opts: {
   };
   // createApp takes positional stores; peopleStore is the 18th parameter. Build the argument
   // list by index so a future appended store cannot silently shift it.
-  const args: never[] = Array.from({ length: 18 }) as never[];
-  args[0] = loadConfig(testEnvironment()) as never;
+  const args: Parameters<typeof createApp> = [loadConfig(testEnvironment())];
   args[1] = {
     handler: () => new Response(null, { status: 204 }),
     api: { getSession: async () => ({ user: ADMIN }) },
-  } as never;
-  args[2] = { rolesForUser: async () => ["admin"] } as never;
-  args[4] = credentialService as never;
-  args[17] = peopleStore as never;
+  } as Parameters<typeof createApp>[1];
+  args[2] = { rolesForUser: async () => ["admin"] };
+  args[4] = credentialService as Parameters<typeof createApp>[4];
+  args[17] = peopleStore as Parameters<typeof createApp>[17];
   const app = createApp(...args);
   return { app, calls };
 }

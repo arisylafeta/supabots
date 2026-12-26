@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { listNetworkPolicies } from "../src/lib/api/generated/network-policies/network-policies";
-import { getListNetworkPoliciesResponseMock } from "../src/lib/api/generated/network-policies/network-policies.msw";
-import { ListNetworkPoliciesResponse } from "../src/lib/api/generated/network-policies/network-policies.zod";
-import { getPerson } from "../src/lib/api/generated/people/people";
-import { getGetPersonResponseMock } from "../src/lib/api/generated/people/people.msw";
-import { GetPersonResponse } from "../src/lib/api/generated/people/people.zod";
-import { listRoutineRuns } from "../src/lib/api/generated/routines/routines";
-import { getListRoutineRunsResponseMock } from "../src/lib/api/generated/routines/routines.msw";
-import { ListRoutineRunsResponse } from "../src/lib/api/generated/routines/routines.zod";
-import { getTask } from "../src/lib/api/generated/tasks/tasks";
-import { getGetTaskResponseMock } from "../src/lib/api/generated/tasks/tasks.msw";
-import { GetTaskResponse } from "../src/lib/api/generated/tasks/tasks.zod";
+import { listNetworkPolicies } from "../src/lib/api/domains/governance";
+import { getPerson } from "../src/lib/api/domains/people";
+import { getTask, listRoutineRuns } from "../src/lib/api/domains/work";
+import {
+  GetPersonResponse,
+  GetTaskResponse,
+  ListNetworkPoliciesResponse,
+  ListRoutineRunsResponse,
+} from "./support/api-contracts";
+import {
+  getGetPersonResponseMock,
+  getGetTaskResponseMock,
+  getListNetworkPoliciesResponseMock,
+  getListRoutineRunsResponseMock,
+} from "./support/api-mocks";
 
 /**
  * The app's generated client is a tolerant reader (api/README.md, Enums that grow): a newer server

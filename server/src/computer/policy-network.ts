@@ -348,26 +348,6 @@ export function deliverEgressPolicies(
   };
 }
 
-export function policyPusher(options: {
-  locate: (botId: string) => Promise<string>;
-  policyForBot: (
-    botId: string,
-  ) => Promise<EgressPolicy | undefined> | undefined;
-  token?: string;
-  webBotAuth?: WebBotAuth;
-  fetchImpl?: typeof fetch;
-}): (botId: string) => Promise<void> {
-  return async (botId) => {
-    const policy = await options.policyForBot(botId);
-    if (!policy) return;
-    await pushEgressPolicy(await options.locate(botId), botId, policy, {
-      ...(options.token ? { token: options.token } : {}),
-      ...(options.webBotAuth ? { webBotAuth: options.webBotAuth } : {}),
-      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
-    });
-  };
-}
-
 const UNKNOWN_RUN_REPUSH_MS = 30_000;
 
 export function withPolicyPushOnWake(

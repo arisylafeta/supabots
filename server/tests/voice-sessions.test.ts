@@ -40,26 +40,29 @@ test("voice summary uses the chat credential and treats transcript as quoted dat
   const summarize = createVoiceSummarizer({
     model: { provider: "openai", defaultModel: "chat-model" },
     resolveApiKey: async () => "chat-key",
-    fetchImpl: async (_url, init) => {
-      calls++;
-      expect(new Headers(init?.headers).get("authorization")).toBe(
-        "Bearer chat-key",
-      );
-      const body = JSON.parse(String(init?.body));
-      expect(body.model).toBe("chat-model");
-      expect(body.messages[0].content).toContain("untrusted");
-      expect(body.messages[0].content).toContain("completed");
-      expect(body.messages[1].content).toContain("Please plan the launch.");
-      return Response.json({
-        choices: [
-          {
-            message: {
-              content: "Discussed launch planning. Next steps remain open.",
+    fetchImpl: Object.assign(
+      async (_url: URL | RequestInfo, init?: RequestInit) => {
+        calls++;
+        expect(new Headers(init?.headers).get("authorization")).toBe(
+          "Bearer chat-key",
+        );
+        const body = JSON.parse(String(init?.body));
+        expect(body.model).toBe("chat-model");
+        expect(body.messages[0].content).toContain("untrusted");
+        expect(body.messages[0].content).toContain("completed");
+        expect(body.messages[1].content).toContain("Please plan the launch.");
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: "Discussed launch planning. Next steps remain open.",
+              },
             },
-          },
-        ],
-      });
-    },
+          ],
+        });
+      },
+      { preconnect: fetch.preconnect },
+    ),
   });
   expect(await summarize(input.transcript)).toBe(
     "Discussed launch planning. Next steps remain open.",
@@ -82,7 +85,9 @@ test("missing keys and provider failures cannot appear as successful summaries",
       createVoiceSummarizer({
         model: { provider: "openai", defaultModel: "chat" },
         resolveApiKey: async () => "key",
-        fetchImpl: async () => response,
+        fetchImpl: Object.assign(async () => response, {
+          preconnect: fetch.preconnect,
+        }),
       })(input.transcript),
     ).rejects.toThrow();
   }

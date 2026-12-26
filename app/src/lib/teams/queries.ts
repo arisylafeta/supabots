@@ -1,16 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
+import { listTeams } from "@/lib/api/domains/enterprise";
 import { everyPage } from "@/lib/api/every-page";
-import type {
-  OrganizationMember,
-  Team,
-  TeamMember,
-} from "@/lib/api/generated/model";
-import { listOrganizationMembers } from "@/lib/api/generated/organizations/organizations";
-import {
-  getTeam,
-  listTeamMembers,
-  listTeams,
-} from "@/lib/api/generated/teams/teams";
+import type { Team } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 
 /**
@@ -21,12 +12,6 @@ import { organizationId } from "@/lib/api/request";
  * `directory` takes its name and its people from the company's directory.
  */
 export type TeamSummary = Team;
-
-/** One person in a team: the API's `TeamMember`. `isCaller` marks the person who is asking. */
-export type TeamPerson = TeamMember;
-
-/** One member of the organization, for choosing who to add to a team. */
-export type OrganizationPerson = OrganizationMember;
 
 /** The organization's teams, and the server's verdict on whether this person may create one. */
 export type TeamList = {
@@ -85,78 +70,4 @@ export function teamListQueryOptions() {
       return { teams, canCreate };
     },
   });
-}
-
-export function teamQueryOptions(teamId: string) {
-  return queryOptions({
-    queryKey: teamKeys.detail(teamId),
-    queryFn: async ({ signal }): Promise<TeamSummary> =>
-      (await getTeam(organizationId(), teamId, { signal, fallback: FALLBACK }))
-        .team,
-  });
-}
-
-/** The people in the team itself, in the order they joined it. */
-export function teamMembersQueryOptions(teamId: string) {
-  return queryOptions({
-    queryKey: teamKeys.members(teamId),
-    queryFn: ({ signal }): Promise<TeamPerson[]> =>
-      everyPage(async (cursor) => {
-        const page = await listTeamMembers(
-          organizationId(),
-          teamId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: FALLBACK },
-        );
-        return { items: page.members, nextCursor: page.nextCursor };
-      }),
-  });
-}
-
-/** Every member of the organization, to choose from when adding somebody to a team. */
-export function organizationPeopleQueryOptions() {
-  return queryOptions({
-    queryKey: teamKeys.people(),
-    queryFn: ({ signal }): Promise<OrganizationPerson[]> =>
-      everyPage(async (cursor) => {
-        const page = await listOrganizationMembers(
-          organizationId(),
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { signal, fallback: FALLBACK },
-        );
-        return { items: page.members, nextCursor: page.nextCursor };
-      }),
-  });
-}
-
-/**
- * The teams this one may be put under: never itself, never a team under it (at any depth), and
- * never a team from the company's directory, which cannot be a parent. The server refuses each of
- * these too; leaving them out is so the screen does not offer what it knows will be refused.
- */
-export function possibleParents(
-  teams: readonly TeamSummary[],
-  teamId?: string,
-): TeamSummary[] {
-  const under = new Set<string>();
-  if (teamId !== undefined) {
-    under.add(teamId);
-    // Each pass takes in the teams one level further down, until a pass finds none.
-    for (let found = true; found; ) {
-      found = false;
-      for (const team of teams) {
-        if (
-          team.parentTeamId !== null &&
-          under.has(team.parentTeamId) &&
-          !under.has(team.id)
-        ) {
-          under.add(team.id);
-          found = true;
-        }
-      }
-    }
-  }
-  return teams.filter(
-    (team) => team.source !== "directory" && !under.has(team.id),
-  );
 }

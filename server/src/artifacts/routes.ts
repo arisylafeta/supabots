@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { AppVariables } from "../auth/guards";
 import { CHAT_CSRF_HEADER, CHAT_CSRF_VALUE } from "../chat/types";
 import type { ArtifactKind, ArtifactVisibility } from "../db/schema/artifacts";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import { registerArtifactCollectionRoutes } from "./collection-routes";
 import { mintSignedArtifactFrameUrl } from "./frame";
 import {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AppSetup } from "@/lib/api/generated/model";
+import type { AppSetup } from "@/lib/api/models";
 import { directoryProvider } from "@/lib/plugins/provider-vocabulary";
 
 const setup = (extra: Partial<AppSetup>): AppSetup => ({

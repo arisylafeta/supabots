@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { PluginServer } from "@/lib/plugins/queries";
-import type { Skill } from "./queries";
 import { type SkillFormValues, skillFormSchema } from "./form";
+import type { Skill } from "./queries";
 
 /**
  * A skill a Bot proposes during a conversation, and the checks it goes through before anybody is

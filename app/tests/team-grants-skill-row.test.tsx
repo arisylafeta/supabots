@@ -19,12 +19,12 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { SkillPage } from "@/components/manage/skill-page";
-import type { Team } from "@/lib/api/generated/model";
+import type { Team } from "@/lib/api/models";
 import {
   getGetSkillTeamGrantsMockHandler,
   getReplaceSkillTeamGrantsMockHandler,
-} from "@/lib/api/generated/skills/skills.msw";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
+} from "./support/api-mocks";
+import { getListTeamsMockHandler } from "./support/api-mocks";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";

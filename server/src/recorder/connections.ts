@@ -26,7 +26,7 @@ import {
   DEPLOYMENT_INITIATOR,
   recordAuditEvent,
 } from "../audit";
-import type { Database } from "../db/client";
+import type { Database, DatabaseExecutor } from "../db/client";
 import {
   recorderConnectCodes,
   recorderConnections,
@@ -132,7 +132,7 @@ export function createRecorderConnectionStore(
      * written, and a row that cannot be written undoes the change and fails the request (as approvals and identity
      * links are written). Absent, no rows are written: a test of the store alone.
      */
-    auditFor?: (executor: Database) => AuditStore;
+    auditFor?: (executor: DatabaseExecutor) => AuditStore;
   } = {},
 ) {
   const now = options.now ?? (() => new Date());
@@ -170,7 +170,7 @@ export function createRecorderConnectionStore(
     ending?: string,
   ) {
     if (!auditFor || ended.length === 0) return;
-    const auditStore = auditFor(transaction as unknown as Database);
+    const auditStore = auditFor(transaction);
     for (const connection of ended) {
       await recordAuditEvent(auditStore, {
         eventType: "recorder.revoked",
@@ -310,7 +310,7 @@ export function createRecorderConnectionStore(
         if (!connection) throw new Error("The connection was not stored.");
         const made = connectionView(connection);
         if (auditFor) {
-          await recordAuditEvent(auditFor(transaction as unknown as Database), {
+          await recordAuditEvent(auditFor(transaction), {
             eventType: "recorder.connected",
             targetType: "recorder_connection",
             targetId: made.id,
