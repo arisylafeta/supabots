@@ -4,7 +4,7 @@ import {
   IconSettings,
   IconTerminal2,
 } from "@tabler/icons-react";
-import { IconWaveform } from "@/components/icons/waveform";
+import { IconWaveform } from "@/lib/icons/waveform";
 import { primitive } from "@/lib/primitives";
 
 /**

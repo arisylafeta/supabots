@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Attachment } from "@/lib/chat/attachment-types";
 import { chip, type Segment, text } from "prompt-area/helpers";
+import type { Attachment } from "@/lib/chat/attachment-types";
 import {
   applyCommandChips,
   type CommandOption,

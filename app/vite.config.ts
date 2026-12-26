@@ -275,8 +275,132 @@ function nonBlockingBootCss(): Plugin {
   };
 }
 
+/*
+ * Slim Shiki highlighting to a curated ~25-language set and two themes (`github-light`,
+ * `github-dark`) using the pure-JS regex engine, avoiding ~230 unused TextMate grammars,
+ * ~60 unused themes, and the 622 KB Oniguruma WASM runtime.
+ */
+const CURATED_SHIKI_LANGS: ReadonlyArray<{
+  id: string;
+  name: string;
+  aliases?: readonly string[];
+}> = [
+  { id: "typescript", name: "TypeScript", aliases: ["ts", "cts", "mts"] },
+  { id: "tsx", name: "TSX" },
+  { id: "javascript", name: "JavaScript", aliases: ["js", "cjs", "mjs"] },
+  { id: "jsx", name: "JSX" },
+  { id: "json", name: "JSON" },
+  { id: "jsonc", name: "JSON with Comments" },
+  { id: "shellscript", name: "Shell", aliases: ["bash", "sh", "shell", "zsh"] },
+  { id: "python", name: "Python", aliases: ["py"] },
+  { id: "html", name: "HTML" },
+  { id: "css", name: "CSS" },
+  { id: "scss", name: "SCSS" },
+  { id: "markdown", name: "Markdown", aliases: ["md"] },
+  { id: "yaml", name: "YAML", aliases: ["yml"] },
+  { id: "sql", name: "SQL" },
+  { id: "go", name: "Go", aliases: ["golang"] },
+  { id: "rust", name: "Rust", aliases: ["rs"] },
+  { id: "diff", name: "Diff", aliases: ["patch"] },
+  { id: "toml", name: "TOML" },
+  { id: "docker", name: "Dockerfile", aliases: ["dockerfile"] },
+  { id: "graphql", name: "GraphQL", aliases: ["gql"] },
+  { id: "java", name: "Java" },
+  { id: "c", name: "C" },
+  { id: "xml", name: "XML" },
+  { id: "ini", name: "INI" },
+  { id: "http", name: "HTTP" },
+];
+
+const CURATED_SHIKI_THEMES: ReadonlyArray<{
+  id: string;
+  displayName: string;
+  type: "light" | "dark";
+}> = [
+  { id: "github-light", displayName: "GitHub Light", type: "light" },
+  { id: "github-dark", displayName: "GitHub Dark", type: "dark" },
+];
+
+function buildCuratedShikiEntry(): string {
+  const langEntries = CURATED_SHIKI_LANGS.map(
+    (lang) =>
+      `  ${JSON.stringify(lang.id)}: () => import("@shikijs/langs/${lang.id}")`,
+  ).join(",\n");
+  const aliasEntries = CURATED_SHIKI_LANGS.flatMap((lang) =>
+    (lang.aliases ?? []).map(
+      (alias) =>
+        `  ${JSON.stringify(alias)}: bundledLanguagesBase[${JSON.stringify(lang.id)}]`,
+    ),
+  ).join(",\n");
+  const langInfoEntries = CURATED_SHIKI_LANGS.map(
+    (lang) =>
+      `  { id: ${JSON.stringify(lang.id)}, name: ${JSON.stringify(lang.name)}, ${
+        lang.aliases ? `aliases: ${JSON.stringify(lang.aliases)}, ` : ""
+      }import: bundledLanguagesBase[${JSON.stringify(lang.id)}] }`,
+  ).join(",\n");
+  const themeEntries = CURATED_SHIKI_THEMES.map(
+    (theme) =>
+      `  ${JSON.stringify(theme.id)}: () => import("@shikijs/themes/${theme.id}")`,
+  ).join(",\n");
+  const themeInfoEntries = CURATED_SHIKI_THEMES.map(
+    (theme) =>
+      `  { id: ${JSON.stringify(theme.id)}, displayName: ${JSON.stringify(theme.displayName)}, type: ${JSON.stringify(theme.type)}, import: bundledThemes[${JSON.stringify(theme.id)}] }`,
+  ).join(",\n");
+
+  return [
+    `import { createBundledHighlighter, createSingletonShorthands, guessEmbeddedLanguages } from "@shikijs/core";`,
+    `import { createJavaScriptRegexEngine, defaultJavaScriptRegexConstructor } from "@shikijs/engine-javascript";`,
+    `export * from "@shikijs/core";`,
+    `const bundledLanguagesBase = {\n${langEntries}\n};`,
+    `const bundledLanguagesAlias = {\n${aliasEntries}\n};`,
+    `const bundledLanguages = { ...bundledLanguagesBase, ...bundledLanguagesAlias };`,
+    `const bundledLanguagesInfo = [\n${langInfoEntries}\n];`,
+    `const bundledThemes = {\n${themeEntries}\n};`,
+    `const bundledThemesInfo = [\n${themeInfoEntries}\n];`,
+    `const createHighlighter = /* @__PURE__ */ createBundledHighlighter({`,
+    `  langs: bundledLanguages,`,
+    `  themes: bundledThemes,`,
+    `  engine: () => createJavaScriptRegexEngine({ forgiving: true }),`,
+    `});`,
+    `const { codeToHtml, codeToHast, codeToTokens, codeToTokensBase, codeToTokensWithThemes, getSingletonHighlighter, getLastGrammarState } = /* @__PURE__ */ createSingletonShorthands(createHighlighter, { guessEmbeddedLanguages });`,
+    `export { bundledLanguages, bundledLanguagesAlias, bundledLanguagesBase, bundledLanguagesInfo, bundledThemes, bundledThemesInfo, codeToHast, codeToHtml, codeToTokens, codeToTokensBase, codeToTokensWithThemes, createHighlighter, createJavaScriptRegexEngine, defaultJavaScriptRegexConstructor, getLastGrammarState, getSingletonHighlighter };`,
+  ].join("\n");
+}
+
+function slimShikiBundle(): Plugin {
+  const SHIKI_ENTRY_RE = /\/shiki\/dist\/index\.mjs$/;
+  const KATEX_CSS_RE = /\/katex\/dist\/katex\.min\.css$/;
+  const curatedEntry = buildCuratedShikiEntry();
+  return {
+    name: "supabots-slim-shiki-and-katex",
+    enforce: "pre",
+    load(id) {
+      const cleanId = normalizedModuleId(id).split("?", 1)[0] ?? "";
+      if (SHIKI_ENTRY_RE.test(cleanId)) {
+        return curatedEntry;
+      }
+      return null;
+    },
+    transform(code, id) {
+      const cleanId = normalizedModuleId(id).split("?", 1)[0] ?? "";
+      if (KATEX_CSS_RE.test(cleanId)) {
+        // Keep WOFF2 KaTeX fonts (supported by every modern browser) and drop legacy .woff/.ttf duplicates.
+        return {
+          code: code.replace(
+            /,url\(fonts\/[^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g,
+            "",
+          ),
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    slimShikiBundle(),
     thisMachineOnly(loadEnv("", path.resolve(__dirname, ".."), "")),
     announceServerPort(apiPort.port),
     nameBootPrefetchClient(),

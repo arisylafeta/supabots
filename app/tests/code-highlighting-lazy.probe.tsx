@@ -1,24 +1,20 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { realpathSync } from "node:fs";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { Message } from "@openbot/shared/ag-ui-types";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import type { BotChatMessage } from "@/lib/chat/types";
 import { settleReactWork } from "./settle-react-work";
 
 /**
  * Shiki is fetched with the first code block, not with the conversation. `@streamdown/code` imports
  * Shiki's core and regex engine at its top, so whatever imports it statically puts them in the chunk
  * every chat surface loads. Its loads are counted here; what it hands back is the real module.
- *
- * Not named `.test`: it only means something in a process where nothing has loaded Shiki yet, so
- * `code-highlighting-lazy.test.ts` runs it in one of its own.
  */
 
 let loads = 0;
 const real = realpathSync(Bun.resolveSync("@streamdown/code", import.meta.dir));
 mock.module("@streamdown/code", async () => {
   loads += 1;
-  // The same file under another specifier, so the mock does not resolve to itself.
   return await import(`${real}?real`);
 });
 
@@ -36,30 +32,49 @@ afterAll(async () => {
 });
 
 test("a conversation loads Shiki only once it has code to highlight", async () => {
-  const { ChatTranscript } = await import(
-    "@/components/channels/chat-transcript"
-  );
-  const prose: Message[] = [
-    { id: "u1", role: "user", content: "Hello" },
-    { id: "a1", role: "assistant", content: "Hi. What are we building?" },
+  const { MessageList } = await import("@/components/chat/message-list");
+  const prose: BotChatMessage[] = [
+    { id: "u1", role: "user", parts: [{ type: "text", text: "Hello" }] },
+    {
+      id: "a1",
+      role: "assistant",
+      parts: [{ type: "text", text: "Hi. What are we building?" }],
+    },
   ];
-  const view = render(<ChatTranscript messages={prose} restoring={false} />);
+  const view = render(
+    <MessageList
+      botName="Bot"
+      botSeed="bot"
+      isStreaming={false}
+      messages={prose}
+    />,
+  );
   await view.findByText("Hi. What are we building?");
   expect(loads).toBe(0);
   cleanup();
 
-  const code: Message[] = [
+  const code: BotChatMessage[] = [
     ...prose,
     {
       id: "a2",
       role: "assistant",
-      content: ["```python", "def greet(name):", "    return name", "```"].join(
-        "\n",
-      ),
+      parts: [
+        {
+          type: "text",
+          text: ["```python", "def greet(name):", "    return name", "```"].join(
+            "\n",
+          ),
+        },
+      ],
     },
   ];
   const highlighted = render(
-    <ChatTranscript messages={code} restoring={false} />,
+    <MessageList
+      botName="Bot"
+      botSeed="bot"
+      isStreaming={false}
+      messages={code}
+    />,
   );
   await waitFor(() => {
     const keyword = Array.from(

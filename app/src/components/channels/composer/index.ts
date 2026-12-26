@@ -12,10 +12,4 @@ export {
   type ComposerDraft,
   canSendDraft,
 } from "./draft";
-export {
-  type QueueAction,
-  type QueuedMessage,
-  type QueueTransition,
-  reduceQueue,
-} from "./queue";
 export { type AgentOption, toAgentOptions } from "./triggers";

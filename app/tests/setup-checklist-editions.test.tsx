@@ -18,10 +18,10 @@ import { cleanup, render, within } from "@testing-library/react";
 import { queryClient } from "@/query-client";
 import { Route as SetupRoute } from "@/routes/_authed/settings/setup";
 import type { Edition } from "../../server/src/edition";
-import type { RuntimeEntitlementResponse } from "../../server/src/self-host-banner";
 import {
   createSetupRoutes,
   createSetupSources,
+  type RuntimeEntitlementResponse,
 } from "../../server/src/setup/checklist";
 import { settleReactWork } from "./settle-react-work";
 
@@ -62,8 +62,6 @@ const ENTITLED: RuntimeEntitlementResponse = {
   entitlement: {
     active: true,
     source: "selfHostedDeploymentLicense",
-    features: {},
-    limits: {},
   },
 };
 /** Intelligence answered, and said the licence is not active. */
@@ -72,8 +70,6 @@ const INACTIVE: RuntimeEntitlementResponse = {
   entitlement: {
     active: false,
     source: "selfHostedDeploymentLicense",
-    features: {},
-    limits: {},
   },
 };
 

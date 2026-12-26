@@ -26,6 +26,7 @@ import {
   BriefingCardBody,
   BrowserControlCardBody,
   DecisionCardBody,
+  GenericActionCard,
   MediaCardBody,
   MergeCardBody,
   QuestionsCardBody,
@@ -418,12 +419,21 @@ export function ActionCard({
       setShowTextFallback(false);
       setDraftPrompt("");
       if (archetype === "questions" && isBga) {
-        onResolve(card.id, { outcome: "approved", note: trimmed });
+        const firstQuestionId =
+          card.preview?.type === "questions"
+            ? card.preview.items[0]?.id
+            : undefined;
+        onResolve(card.id, {
+          outcome: "approved",
+          ...(firstQuestionId
+            ? { answers: { [firstQuestionId]: trimmed } }
+            : {}),
+        });
         return;
       }
       onSteer(card.id, trimmed);
     },
-    [archetype, card.id, isBga, onResolve, onSteer],
+    [archetype, card.id, card.preview, isBga, onResolve, onSteer],
   );
 
   // Restore user's prompt into the text input if a steer request fails.
@@ -912,9 +922,22 @@ export function ActionCard({
             onTakeControl={browserTakeControlHandler}
             resolving={resolving}
           />
-        ) : (
+        ) : archetype === "briefing" ? (
           <BriefingCardBody
             card={card}
+            onOpen={briefingOpenAction?.handler}
+            openLabel={briefingOpenAction?.label}
+            resolving={resolving}
+          />
+        ) : (
+          <GenericActionCard
+            approveLabel={approveLabel}
+            card={card}
+            onApprove={
+              card.status === "needs_you"
+                ? () => onResolve(card.id, { outcome: "approved" })
+                : undefined
+            }
             onOpen={briefingOpenAction?.handler}
             openLabel={briefingOpenAction?.label}
             resolving={resolving}
@@ -1240,10 +1263,9 @@ export function ActionCard({
               </button>
             ) : null}
 
-            {(archetype === "decision" ||
-              archetype === "questions" ||
-              archetype === "briefing" ||
-              archetype === "media") &&
+            {archetype !== "approval" &&
+            archetype !== "merge" &&
+            archetype !== "browser_control" &&
             !listening ? (
               <button
                 aria-label={`Dismiss ${card.headline}`}

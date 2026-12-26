@@ -77,6 +77,9 @@ function boundary(id: string, refusal?: "unauthenticated" | "forbidden") {
       record("update", receivedId, value);
       return { ...profile, ...value };
     },
+    async updateAvatarDesign() {
+      throw new Error("unexpected updateAvatarDesign");
+    },
     async duplicate(_actor, receivedId) {
       record("duplicate", receivedId);
       return { ...profile, id: "synthetic-copy" };

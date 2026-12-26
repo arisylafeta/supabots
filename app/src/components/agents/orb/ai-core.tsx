@@ -304,12 +304,14 @@ export const useAudioAmplitude = (
       return;
     }
 
+    const windowWithWebkit:
+      | (Window & {
+          AudioContext?: typeof AudioContext;
+          webkitAudioContext?: typeof AudioContext;
+        })
+      | undefined = typeof window === "undefined" ? undefined : window;
     const AudioContextCtor =
-      typeof window === "undefined"
-        ? undefined
-        : (window.AudioContext ??
-          (window as unknown as { webkitAudioContext?: typeof AudioContext })
-            .webkitAudioContext);
+      windowWithWebkit?.AudioContext ?? windowWithWebkit?.webkitAudioContext;
 
     if (!(AudioContextCtor && navigator.mediaDevices?.getUserMedia)) {
       setStatus("unsupported");

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "@/components/ui/toast";
+import { toast } from "@/lib/toast";
 import { queryClient } from "@/query-client";
 import { type ModelPick, requestFor, shownPick } from "./effort";
 import { setConversationModelMutationOptions } from "./mutations";

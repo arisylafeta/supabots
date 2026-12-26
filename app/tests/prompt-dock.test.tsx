@@ -11,7 +11,6 @@ import { goalStatus } from "@/components/channels/prompt-dock/goal-card";
 import { PromptDock } from "@/components/channels/prompt-dock/prompt-dock";
 import { SubagentGroup } from "@/components/channels/prompt-dock/subagent-group";
 import { splitTodo } from "@/components/channels/prompt-dock/todo-panel";
-import { stepDetails } from "@/components/channels/tool-activity";
 import {
   markNonTerminalSubagentsInterrupted,
   parseBotDockDataPart,
@@ -258,49 +257,6 @@ describe("PromptDock (denchclaw-private port)", () => {
     }
   });
 
-  it("M9: unwraps double-encoded run_subagent results and extracts handedBack.said / reason", () => {
-    const doubleEncodedSaid = JSON.stringify(
-      JSON.stringify({
-        handedBack: {
-          said: "Needs your approval to send the email.",
-          reason: "approval_required",
-        },
-      }),
-    );
-    const details1 = stepDetails({
-      kind: "tool",
-      id: "step-1",
-      toolCall: {
-        id: "tc-1",
-        type: "function",
-        function: {
-          name: "run_subagent",
-          arguments: JSON.stringify({ task: "Draft reply" }),
-        },
-      },
-      result: doubleEncodedSaid,
-    });
-    expect(details1.output).toBe("Needs your approval to send the email.");
-    expect(details1.failed).toBe(false);
-
-    const details2 = stepDetails({
-      kind: "tool",
-      id: "step-2",
-      toolCall: {
-        id: "tc-2",
-        type: "function",
-        function: {
-          name: "run_subagent",
-          arguments: JSON.stringify({ task: "Check billing" }),
-        },
-      },
-      result: JSON.stringify({
-        handedBack: { reason: "Approval required before payment" },
-      }),
-    });
-    expect(details2.output).toBe("Approval required before payment");
-  });
-
   it("M10: marks non-terminal subagents interrupted on stream end and surfaces PromptDock error alerts", () => {
     const items: SubagentDockItem[] = [
       {
@@ -438,7 +394,7 @@ describe("PromptDock (denchclaw-private port)", () => {
         filesWritten: [],
         activity: [],
         outputTail: [],
-        error: "HTTP 500",
+        summary: "HTTP 500",
       },
       {
         id: "sub-int",
@@ -463,11 +419,14 @@ describe("PromptDock (denchclaw-private port)", () => {
 
     const view = render(<SubagentGroup items={subagents} />);
 
-    const statusEl = view.getByRole("status");
-    expect(statusEl.textContent).toBe(
+    const statusEl = view.container.querySelector<HTMLElement>(
+      'summary [role="status"]',
+    );
+    expect(statusEl).not.toBeNull();
+    expect(statusEl?.textContent).toBe(
       "3 subagents · 1 done · 1 failed · 1 interrupted",
     );
-    expect(statusEl.className).toContain("text-destructive");
+    expect(statusEl?.className).toContain("text-destructive");
 
     // PromptDock renders QueueList with Steer & Remove actions and uses `.prompt-dock-glass`.
     const steered: string[] = [];
@@ -477,8 +436,12 @@ describe("PromptDock (denchclaw-private port)", () => {
         busy
         goal={null}
         onGoalControl={async () => {}}
-        onRemoveQueue={(id) => removed.push(id)}
-        onSteerQueue={(id) => steered.push(id)}
+        onRemoveQueue={(id) => {
+          removed.push(id);
+        }}
+        onSteerQueue={(id) => {
+          steered.push(id);
+        }}
         queue={[
           { id: "q-1", text: "Check mobile layout too", mode: "queued" },
           { id: "q-2", text: "Focus on tests", mode: "steered" },

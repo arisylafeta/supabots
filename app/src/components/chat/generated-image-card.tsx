@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { attachmentAddress, attachmentUrl } from "@/lib/channels/attachments";
 import { fileSize } from "@/lib/computers/sent-file";
 import { cn } from "@/lib/utils";
-import type { ToolPartLike } from "./tool-part-renderer";
+import type { ToolPartLike } from "./tool-part-types";
 
 type GeneratedImageSuccess = {
   ok: true;

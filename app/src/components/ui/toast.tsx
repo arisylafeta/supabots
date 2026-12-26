@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  type ToastManager,
-  Toast as ToastPrimitive,
-} from "@base-ui/react/toast";
+import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import {
   IconAlertOctagon,
   IconAlertTriangle,
@@ -15,50 +12,8 @@ import {
 import type * as React from "react";
 
 import { Button } from "@/components/ui/button";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-
-/*
- * shadcn/ui's Toast for Base UI (`shadcn add toast`, July 2026), on Base UI's own Toast, which the app already depends
- * on. Its corners and border are the app's dialog's, so a toast reads as the same surface.
- *
- * `toast` is one manager for the whole app, so a toast can be raised from anywhere, a mutation's callback included,
- * and `<Toaster />` in the root route draws them all in one place.
- *
- * An error stays until the person closes it, and a confirmation still goes by itself after Base UI's 5 seconds. A
- * confirmation repeats what the screen already shows, but an error is often the only place the person learns why
- * something did not happen, and somebody who looked away, or reads slowly, missed it (WCAG 2.2.1, Timing Adjustable).
- * So every error this manager raises, or turns a toast into, has no timeout (Base UI's `timeout: 0`) unless its caller
- * gives it one.
- */
-const manager = ToastPrimitive.createToastManager();
-
-/** An error with no timeout of its own is given none. */
-function lasting<T extends { type?: string; timeout?: number }>(options: T): T {
-  return options.type === "error" && options.timeout === undefined
-    ? { ...options, timeout: 0 }
-    : options;
-}
-
-const toast: ToastManager = {
-  ...manager,
-  add: (options) => manager.add(lasting(options)),
-  update: (id, updates) => manager.update(id, lasting(updates)),
-  promise: (promiseValue, options) =>
-    manager.promise(promiseValue, {
-      ...options,
-      // A sentence on its own is the toast's description, as Base UI reads one.
-      error: (error) => {
-        const said =
-          typeof options.error === "function"
-            ? options.error(error)
-            : options.error;
-        return lasting({
-          ...(typeof said === "string" ? { description: said } : said),
-          type: "error",
-        });
-      },
-    }),
-};
 
 function ToastProvider({ ...props }: ToastPrimitive.Provider.Props) {
   return <ToastPrimitive.Provider {...props} />;

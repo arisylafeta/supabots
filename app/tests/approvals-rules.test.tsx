@@ -25,11 +25,6 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { ApprovalSettings } from "@/components/approvals/settings";
-import { toVisibleChatItems } from "@/components/channels/chat-messages";
-import {
-  groupToolSteps,
-  ToolActivity,
-} from "@/components/channels/tool-activity";
 import { TeamBotConsents } from "@/components/settings/team-bot-consents";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { ME_PATH, meResponse } from "./accounts-api";
@@ -431,65 +426,6 @@ test("a pending change is drawn in the conversation where the action was, and de
       body: { decision: "handled" },
     }),
   );
-});
-
-test("in the real transcript shape a waiting click is folded into browser activity, so its card is drawn beside the group", async () => {
-  // What the channel transcript builds from the conversation: a navigate that finished and the
-  // click the chat stopped on, unanswered, grouped into one browser-activity line.
-  const items = groupToolSteps(
-    toVisibleChatItems([
-      { id: "u1", role: "user", content: "Order a pizza on httpbin" },
-      {
-        id: "a1",
-        role: "assistant",
-        content: "",
-        toolCalls: [
-          {
-            id: "nav-call",
-            type: "function",
-            function: {
-              name: "computer_navigate",
-              arguments: '{"url":"https://httpbin.org/forms/post"}',
-            },
-          },
-          {
-            id: "pay-call",
-            type: "function",
-            function: {
-              name: "computer_click",
-              arguments: '{"ref":"e7","snapshotId":3}',
-            },
-          },
-        ],
-      },
-      {
-        id: "t1",
-        role: "tool",
-        toolCallId: "nav-call",
-        content: '{"ok":true,"url":"https://httpbin.org/forms/post"}',
-      },
-    ] as never),
-    // Browser steps fold whatever the app draws, so nothing else needs naming here.
-    () => false,
-  );
-  const group = items.find((item) => item.kind === "tools");
-  if (group?.kind !== "tools") throw new Error("no tool group");
-  const view = render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      {/* ToolActivity mounts the waiting cards beside its folded line itself. */}
-      <ToolActivity group={group} active={false} />
-    </QueryClientProvider>,
-  );
-  await view.findByRole("region", { name: "Waiting for your approval" });
-  // Only the waiting call gets a card; the finished navigate does not.
-  expect(
-    view.getAllByRole("region", { name: "Waiting for your approval" }),
-  ).toHaveLength(1);
-  expect(view.getByRole("button", { name: "I did it myself" })).toBeTruthy();
 });
 
 test("personal approvals keep the person's controls without team-only explanations or shared Bots", async () => {

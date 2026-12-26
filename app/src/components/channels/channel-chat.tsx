@@ -17,19 +17,24 @@ import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { Composer, type ComposerDraft } from "@/components/channels/composer";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
+import { LiveVoiceTurns } from "@/components/channels/live-voice-turns";
 import { PromptDock } from "@/components/channels/prompt-dock/prompt-dock";
 import type { QueuedMessageItem } from "@/components/channels/prompt-dock/queue-list";
 import { SubagentGroup } from "@/components/channels/prompt-dock/subagent-group";
-import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { VoiceCallWidget } from "@/components/channels/voice-call-widget";
 import {
   deriveLiveWorkingLabel,
   MessageList,
 } from "@/components/chat/message-list";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import {
+  publishThreadWork,
+  threadWorkOf,
+} from "@/components/tasks/thread-work";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { artifactKeys } from "@/lib/artifacts";
 import { useBotDock } from "@/lib/bot-dock";
+import { takeFirstMessage } from "@/lib/channels/first-message";
 import {
   recordChannelActivityMutationOptions,
   setChannelBusy,
@@ -356,14 +361,20 @@ export function ChannelChat({
   const voice = useChannelVoice({
     channelId: channel.id,
     botId: runtimeAgentId,
-    botName,
-    botSeed,
     disabled: !channel.active,
     messages: chat.messages,
     isStreaming: chat.isStreaming,
     sendMessage: sendText,
     refetchMessages: chat.refetchMessages,
   });
+  const liveVoiceTurns =
+    voice.liveTurns.length > 0 ? (
+      <LiveVoiceTurns
+        accentSeed={botSeed}
+        botName={botName}
+        turns={voice.liveTurns}
+      />
+    ) : null;
 
   const handleStop = useCallback(() => {
     stoppedByUserRef.current = true;
@@ -426,7 +437,7 @@ export function ChannelChat({
   const handleSteerQueued = useCallback(
     async (id: string) => {
       const target = queuedMessagesRef.current.find((item) => item.id === id);
-      if (!target || !target.text.trim()) return;
+      if (!target?.text.trim()) return;
       setGoalCommandError(null);
       try {
         const res = await steerChatRun(channel.threadId, target.text);
@@ -489,6 +500,12 @@ export function ChannelChat({
   const submitDraft = useCallback(async (draft: ComposerDraft) => {
     await sendTextRef.current(draft.text, chatFilesOf(draft.attachments));
   }, []);
+
+  // Publish live task sources & outputs to the TaskDetails side pane.
+  useEffect(() => {
+    if (chat.messages.length === 0) return;
+    publishThreadWork(channel.threadId, threadWorkOf(chat.messages));
+  }, [channel.threadId, chat.messages]);
 
   /** What the working bar over the composer says; null once the turn is over. */
   const workingLabel = deriveLiveWorkingLabel(chat.messages, chat.isStreaming);
@@ -577,7 +594,7 @@ export function ChannelChat({
             botProfile ? <ConversationIntro agent={botProfile} /> : undefined
           }
           isStreaming={chat.isStreaming}
-          liveVoiceTurns={voice.liveVoiceTurns}
+          liveVoiceTurns={liveVoiceTurns}
           loading={chat.loading}
           messages={chat.messages}
           notice={
