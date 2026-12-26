@@ -8,18 +8,21 @@ import {
   type RawApprovalRule,
 } from "./approvals-person.routes";
 
-const route = O.tagOp("Approvals");
+const r = O.tagOp("Approvals");
+const P = "/people/:personId";
+const AR = `${P}/approval-rules`;
+const CG = `${P}/conversation-grants`;
 
-const mapPersonRule = (r: RawApprovalRule) => ({
-  id: r.id,
-  botId: r.botId,
-  toolRef: r.toolRef,
-  effect: r.effect,
-  scope: r.scope,
-  behaviour: r.behaviour,
-  account: r.account ?? null,
-  kind: r.kind ?? null,
-  createdAt: O.toIsoString(r.createdAt) ?? "",
+const mapPersonRule = (row: RawApprovalRule) => ({
+  id: row.id,
+  botId: row.botId,
+  toolRef: row.toolRef,
+  effect: row.effect,
+  scope: row.scope,
+  behaviour: row.behaviour,
+  account: row.account ?? null,
+  kind: row.kind ?? null,
+  createdAt: O.toIsoString(row.createdAt) ?? "",
 });
 
 export interface ApprovalsPersonRulesRouteDeps {
@@ -31,6 +34,7 @@ export function createApprovalsPersonRulesRoutes(
   deps: ApprovalsPersonRulesRouteDeps,
 ) {
   const svc = deps.coworker?.approvals;
+  const self = O.selfOnlyMw;
   const run = O.svcRunner(
     svc,
     "Approvals aren't available on this server.",
@@ -41,87 +45,53 @@ export function createApprovalsPersonRulesRoutes(
 
   return O.orgFactory
     .createApp()
-    .get(
-      "/people/:personId/approval-rules",
-      route("listPersonApprovalRules"),
-      O.selfOnlyMw,
-      async (c) => {
-        const rules = svc
-          ? ((await svc.inbox(c.var.actor.id)).rules ?? [])
-          : [];
+    .get(AR, r("listPersonApprovalRules"), self, async (c) => {
+      const rules = svc ? ((await svc.inbox(c.var.actor.id)).rules ?? []) : [];
+      const approvalRules = rules
+        .filter((x) => !x.revokedAt)
+        .map(mapPersonRule);
+      return c.json({ approvalRules, nextCursor: null }, 200);
+    })
+    .post(AR, r("createPersonApprovalRule", 201), self, (c) =>
+      run(c, async (s) => {
+        const input = approvalRuleInSchema.parse(await O.readJsonBody(c));
         return c.json(
-          {
-            approvalRules: rules.filter((r) => !r.revokedAt).map(mapPersonRule),
-            nextCursor: null,
-          },
-          200,
+          mapPersonRule(await s.createRule(c.var.actor.id, input)),
+          201,
         );
-      },
+      }),
     )
-    .post(
-      "/people/:personId/approval-rules",
-      route("createPersonApprovalRule", 201),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (s) =>
-          c.json(
-            mapPersonRule(
-              await s.createRule(
-                c.var.actor.id,
-                approvalRuleInSchema.parse(await O.readJsonBody(c)),
-              ),
-            ),
-            201,
-          ),
-        ),
-    )
-    .patch(
-      "/people/:personId/approval-rules/:approvalRuleId",
-      route("updatePersonApprovalRule"),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (s) =>
-          c.json(
-            mapPersonRule(
-              await s.updateRule(
-                c.var.actor.id,
-                c.req.param("approvalRuleId"),
-                approvalRulePatchSchema.parse(await O.readJsonBody(c)),
-              ),
-            ),
-            200,
-          ),
-        ),
+    .patch(`${AR}/:approvalRuleId`, r("updatePersonApprovalRule"), self, (c) =>
+      run(c, async (s) => {
+        const patch = approvalRulePatchSchema.parse(await O.readJsonBody(c));
+        const row = await s.updateRule(
+          c.var.actor.id,
+          c.req.param("approvalRuleId"),
+          patch,
+        );
+        return c.json(mapPersonRule(row), 200);
+      }),
     )
     .delete(
-      "/people/:personId/approval-rules/:approvalRuleId",
-      route("deletePersonApprovalRule", 204),
-      O.selfOnlyMw,
+      `${AR}/:approvalRuleId`,
+      r("deletePersonApprovalRule", 204),
+      self,
       (c) =>
         run(c, async (s) => {
           await s.revoke(c.var.actor.id, c.req.param("approvalRuleId"));
           return c.body(null, 204);
         }),
     )
-    .get(
-      "/people/:personId/conversation-grants",
-      route("listConversationGrants"),
-      O.selfOnlyMw,
-      async (c) =>
-        c.json(
-          {
-            conversationGrants: svc
-              ? ((await svc.inbox(c.var.actor.id)).conversationGrants ?? [])
-              : [],
-            nextCursor: null,
-          },
-          200,
-        ),
-    )
+    .get(CG, r("listConversationGrants"), self, async (c) => {
+      const conversationGrants = svc
+        ? ((await svc.inbox(c.var.actor.id)).conversationGrants ?? [])
+        : [];
+      return c.json({ conversationGrants, nextCursor: null }, 200);
+    })
     .delete(
-      "/people/:personId/conversation-grants/:conversationGrantId",
-      route("deleteConversationGrant", 204),
-      O.selfOnlyMw,
+      `${CG}/:conversationGrantId`,
+      r("deleteConversationGrant", 204),
+      self,
       (c) =>
         run(c, async (s) => {
           await s.revokeConversationGrant(
@@ -132,9 +102,9 @@ export function createApprovalsPersonRulesRoutes(
         }),
     )
     .get(
-      "/people/:personId/approval-modes/:conversationId",
-      route("getApprovalMode"),
-      O.selfOnlyMw,
+      `${P}/approval-modes/:conversationId`,
+      r("getApprovalMode"),
+      self,
       async (c) => {
         const asks = svc
           ? await svc.store.asksEveryChange?.(
@@ -145,58 +115,54 @@ export function createApprovalsPersonRulesRoutes(
         return c.json({ asksEveryStep: asks === true }, 200);
       },
     )
-    .post(
-      "/people/:personId/computer-steps",
-      route("runComputerStep"),
-      O.selfOnlyMw,
-      async (c) => {
-        const body = await O.readJsonObject(c);
-        if (
-          !body ||
-          typeof body.botId !== "string" ||
-          !body.botId ||
-          !body.conversation
-        ) {
-          return O.problem(c, 400, "Name the Bot and send the conversation.", {
-            code: "invalid_body",
-          });
-        }
-        return run(c, async (s) => {
-          try {
-            const result = await s.frontendAction(
-              c.var.actor.id,
-              body.botId as string,
-              body.conversation,
+    .post(`${P}/computer-steps`, r("runComputerStep"), self, async (c) => {
+      const body = await O.readJsonObject(c);
+      if (
+        !body ||
+        typeof body.botId !== "string" ||
+        !body.botId ||
+        !body.conversation
+      )
+        return O.problem(
+          c,
+          400,
+          "Name the Bot and send the conversation.",
+          "invalid_body",
+        );
+      return run(c, async (s) => {
+        try {
+          const result = await s.frontendAction(
+            c.var.actor.id,
+            body.botId as string,
+            body.conversation,
+          );
+          if (
+            result &&
+            typeof result === "object" &&
+            (result as { humanHasControl?: unknown }).humanHasControl === true
+          )
+            return c.json(
+              { outcome: "held", ...(result as Record<string, unknown>) },
+              200,
             );
-            if (
-              result &&
-              typeof result === "object" &&
-              (result as { humanHasControl?: unknown }).humanHasControl === true
-            ) {
-              return c.json(
-                { outcome: "held", ...(result as Record<string, unknown>) },
-                200,
-              );
-            }
-            return c.json({ outcome: "done", result }, 200);
-          } catch (error) {
-            if (error instanceof HeadlessToolSuspension) {
-              return c.json(
-                {
-                  outcome: "waiting",
-                  ...(error.waiting.requestId
-                    ? { approvalId: error.waiting.requestId }
-                    : {}),
-                  reason: error.message ?? "Waiting for your approval.",
-                },
-                200,
-              );
-            }
-            throw error;
+          return c.json({ outcome: "done", result }, 200);
+        } catch (error) {
+          if (error instanceof HeadlessToolSuspension) {
+            return c.json(
+              {
+                outcome: "waiting",
+                ...(error.waiting.requestId
+                  ? { approvalId: error.waiting.requestId }
+                  : {}),
+                reason: error.message ?? "Waiting for your approval.",
+              },
+              200,
+            );
           }
-        });
-      },
-    );
+          throw error;
+        }
+      });
+    });
 }
 
 export type ApprovalsPersonRulesRoutes = ReturnType<

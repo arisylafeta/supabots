@@ -1,42 +1,26 @@
-import { goneHandler, orgFactory, requireOrgAdmin, tagOp } from "../org";
+import { orgFactory, tagOp } from "../org";
+import { learningAdminGone as g } from "./learning-gone-admin.routes";
 
-const route = tagOp("Learning");
-
-const GONE =
-  "Learning has been removed. Bots still remember personal memories and standing rules.";
-const adminGone = (c: Parameters<typeof requireOrgAdmin>[0]) =>
-  requireOrgAdmin(c, "Only an admin can manage Learning.") ??
-  goneHandler(GONE, "learning_removed")(c);
+const r = tagOp("Learning");
+const S = "/skill-sharing-requests";
 
 /** Retired Learning admin extra endpoints returning RFC-9457 410 Gone (6 chained routes). */
 export function createLearningGoneAdminExtraRoutes() {
   return orgFactory
     .createApp()
-    .post("/settings/learning/runs", route("startLearningRun"), adminGone)
-    .get(
-      "/bots/:botId/learning-status",
-      route("getBotLearningStatus"),
-      adminGone,
-    )
-    .get(
-      "/personal-learning-proposals",
-      route("listPersonalLearningProposals"),
-      adminGone,
-    )
-    .get(
-      "/skill-sharing-requests",
-      route("listSkillSharingRequests"),
-      adminGone,
+    .post("/settings/learning/runs", r("startLearningRun"), g)
+    .get("/bots/:botId/learning-status", r("getBotLearningStatus"), g)
+    .get("/personal-learning-proposals", r("listPersonalLearningProposals"), g)
+    .get(S, r("listSkillSharingRequests"), g)
+    .post(
+      `${S}/:skillSharingRequestId/approve`,
+      r("approveSkillSharingRequest"),
+      g,
     )
     .post(
-      "/skill-sharing-requests/:skillSharingRequestId/approve",
-      route("approveSkillSharingRequest"),
-      adminGone,
-    )
-    .post(
-      "/skill-sharing-requests/:skillSharingRequestId/decline",
-      route("declineSkillSharingRequest"),
-      adminGone,
+      `${S}/:skillSharingRequestId/decline`,
+      r("declineSkillSharingRequest"),
+      g,
     );
 }
 

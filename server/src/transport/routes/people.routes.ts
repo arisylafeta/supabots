@@ -125,7 +125,7 @@ export function createPeopleRoutes(deps: PeopleRouteDeps) {
       );
       return found
         ? c.json({ person: mapPerson(found), openbotVersion: null }, 200)
-        : O.problem(c, 404, "Person not found.", { code: "person_not_found" });
+        : O.problem(c, 404, "Person not found.", "person_not_found");
     })
     .patch("/people/:personId", route("updatePerson"), async (c) => {
       const actor = c.var.actor;
@@ -180,7 +180,7 @@ export function createPeopleRoutes(deps: PeopleRouteDeps) {
       const found = await peopleStore.find(targetId);
       return found
         ? c.json({ person: mapPerson(found) }, 200)
-        : O.problem(c, 404, "Person not found.", { code: "person_not_found" });
+        : O.problem(c, 404, "Person not found.", "person_not_found");
     })
     .post(
       "/people/:personId/revoke-access",

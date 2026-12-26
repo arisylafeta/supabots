@@ -87,9 +87,7 @@ export function createComponentsRoutes(deps: ComponentsRouteDeps) {
     const found = (await store.list()).find((r) => r.name === name);
     return found
       ? c.json(mapComponent(found), 200)
-      : O.problem(c, 404, "There is no such component.", {
-          code: "component_not_found",
-        });
+      : O.problem(c, 404, "There is no such component.", "component_not_found");
   }
 
   const setPublication = (c: O.OrgContext, published: boolean) =>
@@ -171,9 +169,12 @@ export function createComponentsRoutes(deps: ComponentsRouteDeps) {
           (r) => r.name === c.req.param("componentId"),
         );
         if (!found) {
-          return O.problem(c, 404, "There is no such component.", {
-            code: "component_not_found",
-          });
+          return O.problem(
+            c,
+            404,
+            "There is no such component.",
+            "component_not_found",
+          );
         }
         const granted = new Set(found.functions ?? []);
         return c.json(

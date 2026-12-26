@@ -79,15 +79,16 @@ export function problem<S extends ContentfulStatusCode>(
   context: Context,
   status: S,
   detail: string,
-  options: ProblemOptions = {},
+  options: ProblemOptions | string = {},
 ) {
+  const opt = typeof options === "string" ? { code: options } : options;
   const payload: ProblemDetails = {
-    type: options.type ?? "about:blank",
-    title: options.title ?? STATUS_TITLES[status] ?? "Error",
+    type: opt.type ?? "about:blank",
+    title: opt.title ?? STATUS_TITLES[status] ?? "Error",
     status,
     detail,
-    ...(options.code ? { code: options.code } : {}),
-    ...(options.extra ?? {}),
+    ...(opt.code ? { code: opt.code } : {}),
+    ...(opt.extra ?? {}),
   };
   return context.json(payload, status, {
     "content-type": "application/problem+json; charset=utf-8",

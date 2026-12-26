@@ -38,9 +38,12 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
         }
       : undefined;
   const noIdentity = (c: Parameters<typeof O.problem>[0]) =>
-    O.problem(c, 503, "Linked accounts are not available.", {
-      code: "identity_unavailable",
-    });
+    O.problem(
+      c,
+      503,
+      "Linked accounts are not available.",
+      "identity_unavailable",
+    );
 
   return O.orgFactory
     .createApp()
@@ -56,17 +59,14 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
           c,
           501,
           "Personal API keys are not enabled on this deployment.",
-          {
-            code: "api_keys_unavailable",
-          },
+          "api_keys_unavailable",
         ),
     )
     .delete(
       "/people/:personId/api-keys/:apiKeyId",
       r1("deleteApiKey", 204),
       O.selfOnlyMw,
-      (c) =>
-        O.problem(c, 404, "API key not found.", { code: "api_key_not_found" }),
+      (c) => O.problem(c, 404, "API key not found.", "api_key_not_found"),
     )
     .get("/people/:personId/sessions", r2("listSessions"), O.selfOnlyMw, (c) =>
       c.json({ sessions: [], nextCursor: null }, 200),
@@ -75,8 +75,7 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
       "/people/:personId/sessions/:sessionId",
       r2("deleteSession", 204),
       O.selfOnlyMw,
-      (c) =>
-        O.problem(c, 404, "Session not found.", { code: "session_not_found" }),
+      (c) => O.problem(c, 404, "Session not found.", "session_not_found"),
     )
     .get(
       "/people/:personId/linked-accounts",
@@ -116,9 +115,7 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
               c,
               404,
               "That account type cannot be linked here.",
-              {
-                code: "identity_provider_unavailable",
-              },
+              "identity_provider_unavailable",
             );
           }
           const { code, expiresAt } = await identity.issueChallenge(
@@ -141,9 +138,7 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
               c,
               404,
               "That account type cannot be linked here.",
-              {
-                code: "identity_provider_unavailable",
-              },
+              "identity_provider_unavailable",
             );
           }
           const authorizationUrl = githubAuthorizationUrl({
@@ -160,9 +155,7 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
           c,
           400,
           "Choose a supported provider (slack or github).",
-          {
-            code: "identity_invalid_request",
-          },
+          "identity_invalid_request",
         );
       },
     )
@@ -175,9 +168,12 @@ export function createPeopleAccountRoutes(deps: PeopleAccountRouteDeps) {
         const id = c.req.param("linkedAccountId");
         const removed = await identity.unlink(c.var.actor.id, id);
         if (!removed) {
-          return O.problem(c, 404, "Linked account not found.", {
-            code: "identity_link_not_found",
-          });
+          return O.problem(
+            c,
+            404,
+            "Linked account not found.",
+            "identity_link_not_found",
+          );
         }
         if (auditStore) {
           await recordAuditEvent(auditStore, {

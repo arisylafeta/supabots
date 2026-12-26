@@ -8,7 +8,10 @@ import {
 } from "../../approvals/types";
 import * as O from "../org";
 
-const route = O.tagOp("Approvals");
+const r = O.tagOp("Approvals");
+const P = "/people/:personId";
+const A = `${P}/approvals`;
+const Q = `${P}/questions`;
 const pat = z.string().trim().min(1).max(300);
 
 export const approvalRuleInSchema = z.strictObject({
@@ -77,6 +80,7 @@ export interface ApprovalsPersonRouteDeps {
 /** Org-scoped Person Approvals Inbox, Questions & Preferences (7 chained routes). */
 export function createApprovalsPersonRoutes(deps: ApprovalsPersonRouteDeps) {
   const svc = deps.coworker?.approvals;
+  const self = O.selfOnlyMw;
   const run = O.svcRunner(
     svc,
     "Approvals aren't available on this server.",
@@ -106,96 +110,59 @@ export function createApprovalsPersonRoutes(deps: ApprovalsPersonRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get(
-      "/people/:personId/approvals",
-      route("listApprovals"),
-      O.selfOnlyMw,
-      async (c) =>
-        c.json(
-          {
-            approvals: svc
-              ? ((await svc.inbox(c.var.actor.id)).requests ?? [])
-              : [],
-            nextCursor: null,
-          },
-          200,
-        ),
+    .get(A, r("listApprovals"), self, async (c) => {
+      const approvals = svc
+        ? ((await svc.inbox(c.var.actor.id)).requests ?? [])
+        : [];
+      return c.json({ approvals, nextCursor: null }, 200);
+    })
+    .post(`${A}/:approvalId/decide`, r("decideApproval"), self, (c) =>
+      run(c, async (s) => {
+        const id = c.req.param("approvalId");
+        const parsed = decInSchema.parse(await O.readJsonBody(c));
+        const req = await s.decide(c.var.actor.id, id, parsed.decision);
+        const found = ((await s.inbox(c.var.actor.id)).requests ?? []).find(
+          (x) => x.id === id,
+        );
+        return c.json(found ?? { id: req.id, status: req.status }, 200);
+      }),
     )
-    .post(
-      "/people/:personId/approvals/:approvalId/decide",
-      route("decideApproval"),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (s) => {
-          const id = c.req.param("approvalId");
-          const parsed = decInSchema.parse(await O.readJsonBody(c));
-          const req = await s.decide(c.var.actor.id, id, parsed.decision);
-          const found = ((await s.inbox(c.var.actor.id)).requests ?? []).find(
-            (r) => r.id === id,
-          );
-          return c.json(found ?? { id: req.id, status: req.status }, 200);
-        }),
+    .get(Q, r("listQuestions"), self, async (c) => {
+      const questions = svc
+        ? ((await svc.inbox(c.var.actor.id)).questions ?? [])
+        : [];
+      return c.json({ questions, nextCursor: null }, 200);
+    })
+    .post(`${Q}/:questionId/respond`, r("respondToQuestion"), self, (c) =>
+      run(c, async (s) => {
+        const parsed = respInSchema.parse(await O.readJsonBody(c));
+        const ans = await s.answerQuestion(
+          c.var.actor.id,
+          c.req.param("questionId"),
+          parsed.response,
+          { inConversation: parsed.inConversation ?? false },
+        );
+        const continueHere =
+          (ans as { continueHere?: boolean }).continueHere === true;
+        return c.json({ id: ans.id, continueHere }, 200);
+      }),
     )
-    .get(
-      "/people/:personId/questions",
-      route("listQuestions"),
-      O.selfOnlyMw,
-      async (c) =>
-        c.json(
-          {
-            questions: svc
-              ? ((await svc.inbox(c.var.actor.id)).questions ?? [])
-              : [],
-            nextCursor: null,
-          },
-          200,
-        ),
-    )
-    .post(
-      "/people/:personId/questions/:questionId/respond",
-      route("respondToQuestion"),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (s) => {
-          const parsed = respInSchema.parse(await O.readJsonBody(c));
-          const ans = await s.answerQuestion(
-            c.var.actor.id,
-            c.req.param("questionId"),
-            parsed.response,
-            {
-              inConversation: parsed.inConversation ?? false,
-            },
-          );
-          return c.json(
-            {
-              id: ans.id,
-              continueHere:
-                (ans as { continueHere?: boolean }).continueHere === true,
-            },
-            200,
-          );
-        }),
-    )
-    .post(
-      "/people/:personId/questions/:questionId/dismiss",
-      route("dismissQuestion", 204),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (s) => {
-          await s.dismissQuestion(c.var.actor.id, c.req.param("questionId"));
-          return c.body(null, 204);
-        }),
+    .post(`${Q}/:questionId/dismiss`, r("dismissQuestion", 204), self, (c) =>
+      run(c, async (s) => {
+        await s.dismissQuestion(c.var.actor.id, c.req.param("questionId"));
+        return c.body(null, 204);
+      }),
     )
     .get(
-      "/people/:personId/approval-preferences",
-      route("getApprovalPreferences"),
-      O.selfOnlyMw,
+      `${P}/approval-preferences`,
+      r("getApprovalPreferences"),
+      self,
       async (c) => c.json(await readPreferences(c.var.actor.id), 200),
     )
     .patch(
-      "/people/:personId/approval-preferences",
-      route("updateApprovalPreferences"),
-      O.selfOnlyMw,
+      `${P}/approval-preferences`,
+      r("updateApprovalPreferences"),
+      self,
       (c) =>
         run(c, async (s) => {
           const parsed = prefInSchema.parse(await O.readJsonBody(c));

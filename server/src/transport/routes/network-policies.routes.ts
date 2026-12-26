@@ -108,15 +108,16 @@ export function createNetworkPoliciesRoutes() {
             c,
             400,
             "Name the organization, a group or a team.",
-            {
-              code: "invalid_network_policy_id",
-            },
+            "invalid_network_policy_id",
           );
         }
         if (scope.scopeKind === "team") {
-          return O.problem(c, 400, "Teams aren't available on this server.", {
-            code: "teams_unavailable",
-          });
+          return O.problem(
+            c,
+            400,
+            "Teams aren't available on this server.",
+            "teams_unavailable",
+          );
         }
         const parsed = networkPutSchema.safeParse(await O.readJsonObject(c));
         if (!parsed.success) {
@@ -152,9 +153,12 @@ export function createNetworkPoliciesRoutes() {
       async (c) => {
         const scope = parsePolicyId(c.req.param("networkPolicyId"));
         if (!scope || scope.scopeKind === "team") {
-          return O.problem(c, 404, "There is no such network policy.", {
-            code: "network_policy_not_found",
-          });
+          return O.problem(
+            c,
+            404,
+            "There is no such network policy.",
+            "network_policy_not_found",
+          );
         }
         const res = await deleteEnterpriseNetworkPolicy(
           c.var.actor,
@@ -165,9 +169,12 @@ export function createNetworkPoliciesRoutes() {
           return O.problem(c, res.status, res.detail, { code: res.code });
         return res.data.removed
           ? c.body(null, 204)
-          : O.problem(c, 404, "There is no such network policy.", {
-              code: "network_policy_not_found",
-            });
+          : O.problem(
+              c,
+              404,
+              "There is no such network policy.",
+              "network_policy_not_found",
+            );
       },
     );
 }

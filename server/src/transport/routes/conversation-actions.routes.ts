@@ -85,7 +85,7 @@ export function createConversationActionsRoutes(
           c,
           501,
           "Conversation join tokens are not used in embedded-threads mode.",
-          { code: "join_tokens_unavailable" },
+          "join_tokens_unavailable",
         ),
     )
     .get(

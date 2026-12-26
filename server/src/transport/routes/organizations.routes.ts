@@ -148,18 +148,13 @@ export function createOrganizationsRoutes(deps: OrganizationsRouteDeps) {
         c,
         501,
         "Organization invitations are not enabled on this deployment.",
-        {
-          code: "invitations_unavailable",
-        },
+        "invitations_unavailable",
       ),
     )
     .delete(
       "/invitations/:invitationId",
       route("cancelOrganizationInvitation", 204),
-      (c) =>
-        O.problem(c, 404, "Invitation not found.", {
-          code: "invitation_not_found",
-        }),
+      (c) => O.problem(c, 404, "Invitation not found.", "invitation_not_found"),
     );
 }
 

@@ -149,9 +149,7 @@ export function createModelsRoutes(deps: ModelsRouteDeps) {
         c,
         501,
         "AI connection is configured via deployment environment variables.",
-        {
-          code: "ai_connection_not_editable",
-        },
+        "ai_connection_not_editable",
       ),
     )
     .get("/linked-account-providers", r2("listLinkedAccountProviders"), (c) => {

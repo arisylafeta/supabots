@@ -43,9 +43,7 @@ export function createAppsRoutes(deps: PluginTransportDeps) {
     const found = (plugins.servers as RawServer[]).find((s) => s.id === appId);
     if (found) return c.json(mapApp(found), status);
     if (written?.id) return c.json(mapApp(written as RawServer), status);
-    return O.problem(c, 404, "That app hasn't been added.", {
-      code: "app_not_found",
-    });
+    return O.problem(c, 404, "That app hasn't been added.", "app_not_found");
   }
 
   return O.orgFactory
@@ -84,7 +82,7 @@ export function createAppsRoutes(deps: PluginTransportDeps) {
           c,
           400,
           "Add an app from the directory or by its address.",
-          { code: "invalid_request" },
+          "invalid_request",
         );
       const refused = O.requireOrgAdmin(
         c,
@@ -96,9 +94,12 @@ export function createAppsRoutes(deps: PluginTransportDeps) {
           ? body.directoryEntryId.trim()
           : "";
       if (!rawEntryId)
-        return O.problem(c, 400, "A directory entry id is required.", {
-          code: "invalid_request",
-        });
+        return O.problem(
+          c,
+          400,
+          "A directory entry id is required.",
+          "invalid_request",
+        );
       if (!appsSvc) return appsUnconfigured(c);
       const plugins = await appsSvc.readPlugins(c.var.actor);
       const [target, entryId]: ["catalogue" | "directory", string] =
@@ -115,13 +116,19 @@ export function createAppsRoutes(deps: PluginTransportDeps) {
                   rawEntryId,
                 ];
       if (entryId === "__BAD_PREFIX__")
-        return O.problem(c, 400, "Unknown directory entry prefix.", {
-          code: "invalid_request",
-        });
+        return O.problem(
+          c,
+          400,
+          "Unknown directory entry prefix.",
+          "invalid_request",
+        );
       if (!entryId)
-        return O.problem(c, 400, "A directory entry id is required.", {
-          code: "invalid_request",
-        });
+        return O.problem(
+          c,
+          400,
+          "A directory entry id is required.",
+          "invalid_request",
+        );
       const outcome =
         target === "catalogue"
           ? await appsSvc.addCatalogueServer(c.var.actor, {
@@ -149,9 +156,7 @@ export function createAppsRoutes(deps: PluginTransportDeps) {
       );
       return found
         ? c.json(mapApp(found), 200)
-        : O.problem(c, 404, "That app hasn't been added.", {
-            code: "app_not_found",
-          });
+        : O.problem(c, 404, "That app hasn't been added.", "app_not_found");
     })
     .put("/apps/:appId", route("replaceApp"), async (c) => {
       if (!customSvc) return appsUnconfigured(c);

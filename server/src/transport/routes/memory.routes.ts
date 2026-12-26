@@ -5,7 +5,11 @@ import {
 } from "../../memory/types";
 import * as O from "../org";
 
-const route = O.tagOp("Memory");
+const r = O.tagOp("Memory");
+const P = "/people/:personId";
+const M = `${P}/memories`;
+const S = `${P}/memory-sources`;
+
 type MemRow = {
   id: string;
   content: string;
@@ -42,41 +46,42 @@ type SrcRow = {
   updatedAt?: Date | string | null;
 };
 
-const toMemory = (r: MemRow) => ({
-  id: r.id,
-  content: r.content,
-  provenance: r.provenance,
-  sourceId: r.sourceId ?? null,
-  enabled: Boolean(r.enabled),
-  reviewState: r.reviewState,
-  formedBy: r.formedBy,
-  formedByBotId: r.formedByAgentId ?? null,
-  sourceApp: r.sourceApp ?? null,
-  sourceRef: r.sourceRef ?? null,
-  sourceLink: r.sourceLink ?? null,
-  observedAt: O.toIsoString(r.observedAt),
-  scope: r.scope ?? (r.formedBy === "person" ? "user_global" : "bot_private"),
-  kind: r.kind ?? "semantic",
-  pinned: Boolean(r.pinned),
-  supersededBy: r.supersededBy ?? null,
-  isActive: r.isActive ?? true,
-  createdAt: O.toIsoString(r.createdAt) ?? O.EPOCH_ISO,
-  updatedAt: O.toIsoString(r.updatedAt) ?? O.EPOCH_ISO,
+const toMemory = (row: MemRow) => ({
+  id: row.id,
+  content: row.content,
+  provenance: row.provenance,
+  sourceId: row.sourceId ?? null,
+  enabled: Boolean(row.enabled),
+  reviewState: row.reviewState,
+  formedBy: row.formedBy,
+  formedByBotId: row.formedByAgentId ?? null,
+  sourceApp: row.sourceApp ?? null,
+  sourceRef: row.sourceRef ?? null,
+  sourceLink: row.sourceLink ?? null,
+  observedAt: O.toIsoString(row.observedAt),
+  scope:
+    row.scope ?? (row.formedBy === "person" ? "user_global" : "bot_private"),
+  kind: row.kind ?? "semantic",
+  pinned: Boolean(row.pinned),
+  supersededBy: row.supersededBy ?? null,
+  isActive: row.isActive ?? true,
+  createdAt: O.toIsoString(row.createdAt) ?? O.EPOCH_ISO,
+  updatedAt: O.toIsoString(row.updatedAt) ?? O.EPOCH_ISO,
 });
 
-const toSource = (r: SrcRow) => ({
-  id: r.id,
-  botId: r.agentId,
-  toolRef: r.toolRef,
-  title: r.title,
-  args: r.args ?? {},
-  enabled: Boolean(r.enabled),
-  syncStatus: r.syncStatus,
-  syncError: r.syncError ?? null,
-  lastSyncAt: O.toIsoString(r.lastSyncAt),
-  nextSyncAt: O.toIsoString(r.nextSyncAt) ?? O.EPOCH_ISO,
-  createdAt: O.toIsoString(r.createdAt) ?? O.EPOCH_ISO,
-  updatedAt: O.toIsoString(r.updatedAt) ?? O.EPOCH_ISO,
+const toSource = (row: SrcRow) => ({
+  id: row.id,
+  botId: row.agentId,
+  toolRef: row.toolRef,
+  title: row.title,
+  args: row.args ?? {},
+  enabled: Boolean(row.enabled),
+  syncStatus: row.syncStatus,
+  syncError: row.syncError ?? null,
+  lastSyncAt: O.toIsoString(row.lastSyncAt),
+  nextSyncAt: O.toIsoString(row.nextSyncAt) ?? O.EPOCH_ISO,
+  createdAt: O.toIsoString(row.createdAt) ?? O.EPOCH_ISO,
+  updatedAt: O.toIsoString(row.updatedAt) ?? O.EPOCH_ISO,
 });
 
 const mapErr = (c: O.OrgContext, err: unknown) =>
@@ -85,9 +90,21 @@ const mapErr = (c: O.OrgContext, err: unknown) =>
     : err instanceof MemoryRefusedError ||
         O.isNamedError(err, "PluginRefusedError")
       ? O.problem(c, 400, err.message)
-      : err instanceof MemoryUnavailableError
-        ? O.problem(c, 503, err.message)
-        : O.problem(c, 503, "Memory is unavailable. Try again.");
+      : O.problem(
+          c,
+          503,
+          err instanceof MemoryUnavailableError
+            ? err.message
+            : "Memory is unavailable. Try again.",
+        );
+
+type SrcRes = { imported?: number; source: SrcRow };
+type ToolItem = {
+  ref?: unknown;
+  title?: unknown;
+  description?: unknown;
+  inputSchema?: unknown;
+};
 
 export interface MemoryRouteDeps {
   coworker?: {
@@ -98,33 +115,16 @@ export interface MemoryRouteDeps {
         update(userId: string, id: string, input: unknown): Promise<MemRow>;
         remove(userId: string, id: string): Promise<unknown>;
         sources(userId: string): Promise<readonly SrcRow[]>;
-        setSourceEnabled(
-          userId: string,
-          id: string,
-          enabled: boolean,
-        ): Promise<SrcRow>;
+        setSourceEnabled(u: string, id: string, on: boolean): Promise<SrcRow>;
         removeSource(userId: string, id: string): Promise<unknown>;
       };
       ingestion: {
-        createSource(
-          userId: string,
-          input: unknown,
-        ): Promise<{ imported?: number; source: SrcRow }>;
-        sync(
-          userId: string,
-          id: string,
-        ): Promise<{ imported?: number; source: SrcRow }>;
+        createSource(userId: string, input: unknown): Promise<SrcRes>;
+        sync(userId: string, id: string): Promise<SrcRes>;
         availableSources(
-          userId: string,
+          u: string,
           botId: string,
-        ): Promise<
-          readonly {
-            ref?: unknown;
-            title?: unknown;
-            description?: unknown;
-            inputSchema?: unknown;
-          }[]
-        >;
+        ): Promise<readonly ToolItem[]>;
       };
     };
   };
@@ -132,218 +132,169 @@ export interface MemoryRouteDeps {
 
 /** Org-scoped Memory & Memory Sources routes (10 chained routes). */
 export function createMemoryRoutes(deps: MemoryRouteDeps) {
-  const memory = deps.coworker?.memory;
+  const mem = deps.coworker?.memory;
   const run = O.svcRunner(
-    memory,
+    mem,
     "Memory is not available on this deployment.",
     mapErr,
     "memory_unavailable",
   );
   const noMem = (c: O.OrgContext) =>
-    O.problem(c, 404, "This memory could not be found.", {
-      code: "memory_not_found",
-    });
+    O.problem(c, 404, "This memory could not be found.", "memory_not_found");
   const noSrc = (c: O.OrgContext) =>
-    O.problem(c, 404, "This memory source could not be found.", {
-      code: "memory_source_not_found",
-    });
+    O.problem(
+      c,
+      404,
+      "This memory source could not be found.",
+      "memory_source_not_found",
+    );
   const runOr = <R1, R2>(
     c: O.OrgContext,
     missing: (ctx: O.OrgContext) => R1,
-    fn: (m: NonNullable<typeof memory>) => Promise<R2>,
-  ) => (memory ? run(c, fn) : missing(c));
+    fn: (m: NonNullable<typeof mem>) => Promise<R2>,
+  ) => (mem ? run(c, fn) : missing(c));
+  const self = O.selfOnlyMw;
 
   return O.orgFactory
     .createApp()
-    .get(
-      "/people/:personId/memories",
-      route("listMemories"),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(
-          c,
-          (x) => x.json({ memories: [], nextCursor: null }, 200),
-          async (m) =>
-            c.json(
-              {
-                memories: (await m.store.list(c.var.actor.id)).map(toMemory),
-                nextCursor: null,
-              },
-              200,
-            ),
-        ),
-    )
-    .post(
-      "/people/:personId/memories",
-      route("createMemory", 201),
-      O.selfOnlyMw,
-      (c) =>
-        run(c, async (m) =>
+    .get(M, r("listMemories"), self, (c) =>
+      runOr(
+        c,
+        (x) => x.json({ memories: [], nextCursor: null }, 200),
+        async (m) =>
           c.json(
-            toMemory(
-              await m.store.create(
-                c.var.actor.id,
-                (await O.readJsonBody(c)) ?? {},
-              ),
-            ),
+            {
+              memories: (await m.store.list(c.var.actor.id)).map(toMemory),
+              nextCursor: null,
+            },
+            200,
+          ),
+      ),
+    )
+    .post(M, r("createMemory", 201), self, (c) =>
+      run(c, async (m) => {
+        const body = (await O.readJsonBody(c)) ?? {};
+        return c.json(
+          toMemory(await m.store.create(c.var.actor.id, body)),
+          201,
+        );
+      }),
+    )
+    .patch(`${M}/:memoryId`, r("updateMemory"), self, (c) =>
+      runOr(c, noMem, async (m) => {
+        const body = (await O.readJsonBody(c)) ?? {};
+        const row = await m.store.update(
+          c.var.actor.id,
+          c.req.param("memoryId"),
+          body,
+        );
+        return c.json(toMemory(row), 200);
+      }),
+    )
+    .delete(`${M}/:memoryId`, r("deleteMemory", 204), self, (c) =>
+      runOr(c, noMem, async (m) => {
+        await m.store.remove(c.var.actor.id, c.req.param("memoryId"));
+        return c.body(null, 204);
+      }),
+    )
+    .get(S, r("listMemorySources"), self, (c) =>
+      runOr(
+        c,
+        (x) => x.json({ sources: [], nextCursor: null }, 200),
+        async (m) =>
+          c.json(
+            {
+              sources: (await m.store.sources(c.var.actor.id)).map(toSource),
+              nextCursor: null,
+            },
+            200,
+          ),
+      ),
+    )
+    .post(S, r("createMemorySource", 201), self, (c) =>
+      runOr(
+        c,
+        (x) =>
+          O.notAvailable(
+            x,
+            "Memory sources are not available on this deployment.",
+            "memory_unavailable",
+          ),
+        async (m) => {
+          const { botId, ...rest } = (await O.readJsonObject(c)) ?? {};
+          const payload = {
+            ...rest,
+            ...(botId !== undefined ? { agentId: botId } : {}),
+          };
+          const created = await m.ingestion.createSource(
+            c.var.actor.id,
+            payload,
+          );
+          return c.json(
+            {
+              imported: created.imported ?? 0,
+              source: toSource(created.source),
+            },
             201,
-          ),
-        ),
-    )
-    .patch(
-      "/people/:personId/memories/:memoryId",
-      route("updateMemory"),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(c, noMem, async (m) =>
-          c.json(
-            toMemory(
-              await m.store.update(
-                c.var.actor.id,
-                c.req.param("memoryId"),
-                (await O.readJsonBody(c)) ?? {},
-              ),
-            ),
-            200,
-          ),
-        ),
-    )
-    .delete(
-      "/people/:personId/memories/:memoryId",
-      route("deleteMemory", 204),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(c, noMem, async (m) => {
-          await m.store.remove(c.var.actor.id, c.req.param("memoryId"));
-          return c.body(null, 204);
-        }),
-    )
-    .get(
-      "/people/:personId/memory-sources",
-      route("listMemorySources"),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(
-          c,
-          (x) => x.json({ sources: [], nextCursor: null }, 200),
-          async (m) =>
-            c.json(
-              {
-                sources: (await m.store.sources(c.var.actor.id)).map(toSource),
-                nextCursor: null,
-              },
-              200,
-            ),
-        ),
-    )
-    .post(
-      "/people/:personId/memory-sources",
-      route("createMemorySource", 201),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(
-          c,
-          (x) =>
-            O.notAvailable(
-              x,
-              "Memory sources are not available on this deployment.",
-              "memory_unavailable",
-            ),
-          async (m) => {
-            const { botId, ...rest } = (await O.readJsonObject(c)) ?? {};
-            const created = await m.ingestion.createSource(c.var.actor.id, {
-              ...rest,
-              ...(botId !== undefined ? { agentId: botId } : {}),
-            });
-            return c.json(
-              {
-                imported: created.imported ?? 0,
-                source: toSource(created.source),
-              },
-              201,
-            );
-          },
-        ),
-    )
-    .patch(
-      "/people/:personId/memory-sources/:memorySourceId",
-      route("updateMemorySource"),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(c, noSrc, async (m) => {
-          const body = await O.readJsonObject(c);
-          if (!body || typeof body.enabled !== "boolean")
-            return O.problem(c, 400, "Choose whether this source is enabled.");
-          return c.json(
-            toSource(
-              await m.store.setSourceEnabled(
-                c.var.actor.id,
-                c.req.param("memorySourceId"),
-                body.enabled,
-              ),
-            ),
-            200,
           );
-        }),
+        },
+      ),
     )
-    .delete(
-      "/people/:personId/memory-sources/:memorySourceId",
-      route("deleteMemorySource", 204),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(c, noSrc, async (m) => {
-          await m.store.removeSource(
+    .patch(`${S}/:memorySourceId`, r("updateMemorySource"), self, (c) =>
+      runOr(c, noSrc, async (m) => {
+        const body = await O.readJsonObject(c);
+        if (!body || typeof body.enabled !== "boolean")
+          return O.problem(c, 400, "Choose whether this source is enabled.");
+        const row = await m.store.setSourceEnabled(
+          c.var.actor.id,
+          c.req.param("memorySourceId"),
+          body.enabled,
+        );
+        return c.json(toSource(row), 200);
+      }),
+    )
+    .delete(`${S}/:memorySourceId`, r("deleteMemorySource", 204), self, (c) =>
+      runOr(c, noSrc, async (m) => {
+        await m.store.removeSource(
+          c.var.actor.id,
+          c.req.param("memorySourceId"),
+        );
+        return c.body(null, 204);
+      }),
+    )
+    .post(`${S}/:memorySourceId/sync`, r("syncMemorySource"), self, (c) =>
+      runOr(c, noSrc, async (m) => {
+        const s = await m.ingestion.sync(
+          c.var.actor.id,
+          c.req.param("memorySourceId"),
+        );
+        return c.json(
+          { imported: s.imported ?? 0, source: toSource(s.source) },
+          200,
+        );
+      }),
+    )
+    .get("/bots/:botId/memory-source-tools", r("listMemorySourceTools"), (c) =>
+      runOr(
+        c,
+        (x) => x.json({ tools: [], nextCursor: null }, 200),
+        async (m) => {
+          const raw = await m.ingestion.availableSources(
             c.var.actor.id,
-            c.req.param("memorySourceId"),
+            c.req.param("botId"),
           );
-          return c.body(null, 204);
-        }),
-    )
-    .post(
-      "/people/:personId/memory-sources/:memorySourceId/sync",
-      route("syncMemorySource"),
-      O.selfOnlyMw,
-      (c) =>
-        runOr(c, noSrc, async (m) => {
-          const s = await m.ingestion.sync(
-            c.var.actor.id,
-            c.req.param("memorySourceId"),
-          );
-          return c.json(
-            { imported: s.imported ?? 0, source: toSource(s.source) },
-            200,
-          );
-        }),
-    )
-    .get(
-      "/bots/:botId/memory-source-tools",
-      route("listMemorySourceTools"),
-      (c) =>
-        runOr(
-          c,
-          (x) => x.json({ tools: [], nextCursor: null }, 200),
-          async (m) => {
-            const tools = await m.ingestion.availableSources(
-              c.var.actor.id,
-              c.req.param("botId"),
-            );
-            return c.json(
-              {
-                tools: tools.map((t) => ({
-                  ref: String(t.ref ?? ""),
-                  title: String(t.title ?? ""),
-                  description: String(t.description ?? ""),
-                  inputSchema:
-                    t.inputSchema && typeof t.inputSchema === "object"
-                      ? t.inputSchema
-                      : {},
-                })),
-                nextCursor: null,
-              },
-              200,
-            );
-          },
-        ),
+          const tools = raw.map((t) => ({
+            ref: String(t.ref ?? ""),
+            title: String(t.title ?? ""),
+            description: String(t.description ?? ""),
+            inputSchema:
+              t.inputSchema && typeof t.inputSchema === "object"
+                ? t.inputSchema
+                : {},
+          }));
+          return c.json({ tools, nextCursor: null }, 200);
+        },
+      ),
     );
 }
 

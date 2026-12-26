@@ -7,7 +7,8 @@ import * as O from "../org";
 
 const r1 = O.tagOp("Audit events");
 const r2 = O.tagOp("Identity providers");
-
+const A = "/audit-events";
+const I = "/identity-providers";
 const EMPTY_AUDIT_CSV =
   "id,createdAt,eventType,actorUserId,initiatorKind,initiatorId,targetType,targetId,decisionAllowed,decisionRule,bot,payload\n";
 const nonEmpty = (v: unknown) =>
@@ -23,16 +24,13 @@ export interface AuditIdpRouteDeps {
 /** Org-scoped Audit Events & Identity Providers routes (7 chained routes). */
 export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
   const { auditReader, auditStore, identityProviders, auth } = deps;
-  const noSso = (c: Parameters<typeof O.unavail>[0]) =>
+  const noSso = (c: O.OrgContext) =>
     O.unavail(
       c,
       "Single sign-on is not configured on this deployment.",
       "identity_providers_not_configured",
     );
-  const runAudit = async <R>(
-    c: Parameters<typeof O.problem>[0],
-    fn: () => Promise<R>,
-  ) => {
+  const runAudit = async <R>(c: O.OrgContext, fn: () => Promise<R>) => {
     try {
       return await fn();
     } catch (error) {
@@ -51,7 +49,7 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
   return O.orgFactory
     .createApp()
     .get(
-      "/audit-events",
+      A,
       r1("listAuditEvents"),
       O.adminOnly("Only an admin can read the audit trail."),
       (c) =>
@@ -62,17 +60,15 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
               url.searchParams.delete("format");
               const page = await auditReader.list(auditQueryFromUrl(url));
               c.header("cache-control", "private, no-store");
+              const auditEvents = Array.isArray(page.events) ? page.events : [];
               return c.json(
-                {
-                  auditEvents: Array.isArray(page.events) ? page.events : [],
-                  nextCursor: page.nextCursor ?? null,
-                },
+                { auditEvents, nextCursor: page.nextCursor ?? null },
                 200,
               );
             }),
     )
     .get(
-      "/audit-events/export",
+      `${A}/export`,
       r1("exportAuditEvents"),
       O.adminOnly("Only an admin can export the audit trail."),
       (c) =>
@@ -88,27 +84,21 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
                 c.var.actor.id,
                 auditQueryFromUrl(url),
               );
-              return c.body(
-                exp.csv,
-                200,
-                csvHeaders(
-                  exp.filename,
-                  exp.truncated
-                    ? { "openbot-export-truncated": String(exp.rows) }
-                    : undefined,
-                ),
-              );
+              const extra = exp.truncated
+                ? { "openbot-export-truncated": String(exp.rows) }
+                : undefined;
+              return c.body(exp.csv, 200, csvHeaders(exp.filename, extra));
             }),
     )
     .get(
-      "/audit-events/vocabulary",
+      `${A}/vocabulary`,
       r1("getAuditEventVocabulary"),
       O.adminOnly("Only an admin can read the audit trail."),
       (c) =>
         c.json({ bots: [], people: [], apps: [], tools: [], rules: [] }, 200),
     )
     .post(
-      "/audit-events/ask",
+      `${A}/ask`,
       r1("askAuditEvents"),
       O.adminOnly("Only an admin can ask about the audit trail."),
       (c) =>
@@ -119,32 +109,25 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
         ),
     )
     .get(
-      "/identity-providers",
+      I,
       r2("listIdentityProviders"),
       O.adminOnly("Only an admin can see identity providers."),
       async (c) => {
-        if (!identityProviders) {
+        if (!identityProviders)
           return c.json({ identityProviders: [], nextCursor: null }, 200);
-        }
-        const providers = await identityProviders.list();
+        const list = (await identityProviders.list()).map((p) => ({
+          id: p.providerId,
+          issuer: p.issuer,
+          domain: p.domain,
+          protocol: p.protocol,
+          registeredBy: p.registeredBy ?? null,
+        }));
         c.header("cache-control", "private, no-store");
-        return c.json(
-          {
-            identityProviders: providers.map((p) => ({
-              id: p.providerId,
-              issuer: p.issuer,
-              domain: p.domain,
-              protocol: p.protocol,
-              registeredBy: p.registeredBy ?? null,
-            })),
-            nextCursor: null,
-          },
-          200,
-        );
+        return c.json({ identityProviders: list, nextCursor: null }, 200);
       },
     )
     .post(
-      "/identity-providers",
+      I,
       r2("createIdentityProvider", 201),
       O.adminOnly("Only an admin can add an identity provider."),
       async (c) => {
@@ -155,50 +138,35 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
           nonEmpty(raw.domain),
           nonEmpty(raw.issuer),
         ];
-        let payload: Record<string, unknown> | null = null;
+        let cfg: Record<string, unknown> | null = null;
         if (protocol === "saml") {
           const [entryPoint, metadata] = [
             nonEmpty(raw.entryPoint),
             nonEmpty(raw.metadata),
           ];
-          if (id && domain && issuer && entryPoint && metadata) {
-            payload = {
-              providerId: id,
-              domain,
-              issuer,
-              samlConfig: { entryPoint, idpMetadata: { metadata } },
-            };
-          }
+          if (entryPoint && metadata)
+            cfg = { samlConfig: { entryPoint, idpMetadata: { metadata } } };
         } else if (protocol === "oidc") {
           const [clientId, clientSecret] = [
             nonEmpty(raw.clientId),
             nonEmpty(raw.clientSecret),
           ];
-          if (id && domain && issuer && clientId && clientSecret) {
-            payload = {
-              providerId: id,
-              domain,
-              issuer,
-              oidcConfig: { clientId, clientSecret },
-            };
-          }
+          if (clientId && clientSecret)
+            cfg = { oidcConfig: { clientId, clientSecret } };
         }
         if (
           !id ||
           !domain ||
           !issuer ||
-          !payload ||
+          !cfg ||
           (protocol !== "saml" && protocol !== "oidc")
-        ) {
+        )
           return O.problem(
             c,
             400,
             "Supply a valid SAML or OIDC identity provider.",
-            {
-              code: "invalid_request",
-            },
+            "invalid_request",
           );
-        }
         if (!auth) return noSso(c);
         const headers = new Headers({ "content-type": "application/json" });
         for (const h of ["cookie", "authorization"] as const) {
@@ -209,11 +177,11 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
           new Request(`${new URL(c.req.url).origin}/api/auth/sso/register`, {
             method: "POST",
             headers,
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ providerId: id, domain, issuer, ...cfg }),
           }),
         );
         if (res.status >= 400) return O.toProblemResponse(c, res);
-        if (auditStore) {
+        if (auditStore)
           await recordAuditEvent(auditStore, {
             eventType: "identity_provider.registered",
             targetType: "identity_provider",
@@ -221,7 +189,6 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
             actorUserId: c.var.actor.id,
             payload: { providerId: id, domain, protocol },
           }).catch(() => {});
-        }
         const created = (await res.json().catch(() => null)) as {
           providerId?: string;
           issuer?: string;
@@ -239,27 +206,30 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
               ? created.userId
               : c.var.actor.id,
         };
+        const org = O.seg(c.var.organizationId ?? O.DEFAULT_ORGANIZATION_ID);
         c.header(
           "location",
-          `/api/v2/organizations/${O.seg(c.var.organizationId ?? O.DEFAULT_ORGANIZATION_ID)}/identity-providers/${O.seg(identityProvider.id)}`,
+          `/api/v2/organizations/${org}${I}/${O.seg(identityProvider.id)}`,
         );
         c.header("cache-control", "private, no-store");
         return c.json({ identityProvider }, 201);
       },
     )
     .delete(
-      "/identity-providers/:identityProviderId",
+      `${I}/:identityProviderId`,
       r2("deleteIdentityProvider", 204),
       O.adminOnly("Only an admin can remove an identity provider."),
       async (c) => {
         if (!identityProviders) return noSso(c);
         const id = c.req.param("identityProviderId");
-        if (!(await identityProviders.remove(id))) {
-          return O.problem(c, 404, "There is no such provider.", {
-            code: "identity_provider_not_found",
-          });
-        }
-        if (auditStore) {
+        if (!(await identityProviders.remove(id)))
+          return O.problem(
+            c,
+            404,
+            "There is no such provider.",
+            "identity_provider_not_found",
+          );
+        if (auditStore)
           await recordAuditEvent(auditStore, {
             eventType: "identity_provider.removed",
             targetType: "identity_provider",
@@ -267,7 +237,6 @@ export function createAuditIdpRoutes(deps: AuditIdpRouteDeps) {
             actorUserId: c.var.actor.id,
             payload: { removedBy: c.var.actor.email },
           });
-        }
         return c.body(null, 204);
       },
     );

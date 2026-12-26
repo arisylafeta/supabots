@@ -1,7 +1,9 @@
 import { z } from "zod";
 import * as O from "../org";
 
-const route = O.tagOp("Approval rules");
+const r = O.tagOp("Approval rules");
+const S = "/approval-settings";
+const R = "/approval-rules";
 const pat = z.string().trim().min(1).max(300);
 const BEHAVIOURS = ["allow", "pre_approved", "ask", "hand_off"] as const;
 const ACTION_KINDS = [
@@ -60,15 +62,15 @@ type RawTeamRule = {
   createdAt: Date | string;
 };
 
-const mapTeamRule = (r: RawTeamRule) => ({
-  id: r.id,
-  botId: r.botId,
-  toolRef: r.toolRef,
-  effect: r.effect,
-  scope: r.scope,
-  behaviour: r.behaviour,
-  createdBy: r.createdBy ?? null,
-  createdAt: O.toIsoString(r.createdAt) ?? "",
+const mapTeamRule = (row: RawTeamRule) => ({
+  id: row.id,
+  botId: row.botId,
+  toolRef: row.toolRef,
+  effect: row.effect,
+  scope: row.scope,
+  behaviour: row.behaviour,
+  createdBy: row.createdBy ?? null,
+  createdAt: O.toIsoString(row.createdAt) ?? "",
 });
 
 const mapErr = (c: O.OrgContext, err: unknown) => {
@@ -81,7 +83,7 @@ const mapErr = (c: O.OrgContext, err: unknown) => {
   throw err;
 };
 
-const goneRule = O.goneHandler("This endpoint has been removed.", "gone");
+const gone = O.goneHandler("This endpoint has been removed.", "gone");
 
 export interface ApprovalsOrgRouteDeps {
   coworker?: {
@@ -121,96 +123,77 @@ export function createApprovalsOrgRoutes(deps: ApprovalsOrgRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get("/approval-settings", route("getApprovalSettings"), async (c) => {
+    .get(S, r("getApprovalSettings"), async (c) => {
       const team = svc ? (await svc.inbox(c.var.actor.id)).team : undefined;
       return c.json({ ...DEFAULT_TEAM_SETTINGS, ...(team ?? {}) }, 200);
     })
     .patch(
-      "/approval-settings",
-      route("updateApprovalSettings"),
+      S,
+      r("updateApprovalSettings"),
       O.adminOnly("Only an admin can change the approval settings."),
       (c) =>
-        run(c, async (s) =>
-          c.json(
-            {
-              ...DEFAULT_TEAM_SETTINGS,
-              ...(await s.setTeamSettings(
-                c.var.actor.id,
-                teamInSchema.parse(await O.readJsonBody(c)),
-              )),
-            },
-            200,
-          ),
-        ),
+        run(c, async (s) => {
+          const patch = teamInSchema.parse(await O.readJsonBody(c));
+          const updated = await s.setTeamSettings(c.var.actor.id, patch);
+          return c.json({ ...DEFAULT_TEAM_SETTINGS, ...updated }, 200);
+        }),
     )
-    .get("/approval-rules", route("listApprovalRules"), async (c) => {
+    .get(R, r("listApprovalRules"), async (c) => {
       const rules = svc
         ? ((await svc.inbox(c.var.actor.id)).teamRules ?? [])
         : [];
-      return c.json(
-        {
-          approvalRules: rules.filter((r) => !r.revokedAt).map(mapTeamRule),
-          nextCursor: null,
-        },
-        200,
-      );
+      const approvalRules = rules.filter((x) => !x.revokedAt).map(mapTeamRule);
+      return c.json({ approvalRules, nextCursor: null }, 200);
     })
     .post(
-      "/approval-rules/translate",
-      route("translateApprovalRules"),
+      `${R}/translate`,
+      r("translateApprovalRules"),
       O.adminOnly("Only an admin can describe approval rules."),
-      goneRule,
+      gone,
     )
     .post(
-      "/approval-rules/replay",
-      route("replayApprovalRules"),
+      `${R}/replay`,
+      r("replayApprovalRules"),
       O.adminOnly("Only an admin can replay approval rules."),
-      goneRule,
+      gone,
     )
     .post(
-      "/approval-rules/batch-create",
-      route("batchCreateApprovalRules", 201),
+      `${R}/batch-create`,
+      r("batchCreateApprovalRules", 201),
       O.adminOnly("Only an admin can save approval rules."),
-      goneRule,
+      gone,
     )
     .post(
-      "/approval-rules",
-      route("createApprovalRule", 201),
+      R,
+      r("createApprovalRule", 201),
       O.adminOnly("Only an admin can save an approval rule."),
       (c) =>
-        run(c, async (s) =>
-          c.json(
-            mapTeamRule(
-              await s.createTeamRule(
-                c.var.actor.id,
-                ruleInSchema.parse(await O.readJsonBody(c)),
-              ),
-            ),
+        run(c, async (s) => {
+          const input = ruleInSchema.parse(await O.readJsonBody(c));
+          return c.json(
+            mapTeamRule(await s.createTeamRule(c.var.actor.id, input)),
             201,
-          ),
-        ),
+          );
+        }),
     )
     .patch(
-      "/approval-rules/:approvalRuleId",
-      route("updateApprovalRule"),
+      `${R}/:approvalRuleId`,
+      r("updateApprovalRule"),
       O.adminOnly("Only an admin can change an approval rule."),
       (c) =>
-        run(c, async (s) =>
-          c.json(
-            mapTeamRule(
-              await s.updateTeamRule(
-                c.var.actor.id,
-                c.req.param("approvalRuleId"),
-                rulePatchSchema.parse(await O.readJsonBody(c)),
-              ),
-            ),
-            200,
-          ),
-        ),
+        run(c, async (s) => {
+          const patch = rulePatchSchema.parse(await O.readJsonBody(c));
+          const row = await s.updateTeamRule(
+            c.var.actor.id,
+            c.req.param("approvalRuleId"),
+            patch,
+          );
+          return c.json(mapTeamRule(row), 200);
+        }),
     )
     .delete(
-      "/approval-rules/:approvalRuleId",
-      route("deleteApprovalRule", 204),
+      `${R}/:approvalRuleId`,
+      r("deleteApprovalRule", 204),
       O.adminOnly("Only an admin can remove an approval rule."),
       (c) =>
         run(c, async (s) => {

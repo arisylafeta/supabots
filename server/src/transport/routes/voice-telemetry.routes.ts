@@ -48,9 +48,7 @@ export function createVoiceTelemetryRoutes(deps: VoiceTelemetryRouteDeps) {
   const acceptEvent = async (c: O.OrgContext) => {
     const body = await O.readJsonBody(c);
     return !body || typeof body !== "object" || Array.isArray(body)
-      ? O.problem(c, 400, "Supply the event as a JSON object.", {
-          code: "invalid_event",
-        })
+      ? O.problem(c, 400, "Supply the event as a JSON object.", "invalid_event")
       : c.body(null, 204);
   };
 

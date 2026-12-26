@@ -1,61 +1,36 @@
-import { goneHandler, orgFactory, requireOrgAdmin, tagOp } from "../org";
+import {
+  goneHandler,
+  type OrgContext,
+  orgFactory,
+  requireOrgAdmin,
+  tagOp,
+} from "../org";
 
-const route = tagOp("Learning");
-
-const GONE =
+const r = tagOp("Learning");
+const L = "/settings/learning";
+const G =
   "Learning has been removed. Bots still remember personal memories and standing rules.";
-const adminGone = (c: Parameters<typeof requireOrgAdmin>[0]) =>
-  requireOrgAdmin(c, "Only an admin can manage Learning.") ??
-  goneHandler(GONE, "learning_removed")(c);
+export const learningGone = goneHandler(G, "learning_removed");
+export const learningAdminGone = (c: OrgContext) =>
+  requireOrgAdmin(c, "Only an admin can manage Learning.") ?? learningGone(c);
 
 /** Retired Learning admin endpoints returning RFC-9457 410 Gone (12 chained routes). */
 export function createLearningGoneAdminRoutes() {
+  const g = learningAdminGone;
   return orgFactory
     .createApp()
-    .get("/settings/learning", route("getLearningSettings"), adminGone)
-    .patch("/settings/learning", route("updateLearningSettings"), adminGone)
-    .post(
-      "/settings/learning/create-container",
-      route("createAutomaticLearningSpace"),
-      adminGone,
-    )
-    .get("/settings/learning/overview", route("getLearningOverview"), adminGone)
-    .get("/settings/learning/skills", route("listPublishedSkills"), adminGone)
-    .get(
-      "/settings/learning/skills/:skillName",
-      route("getPublishedSkill"),
-      adminGone,
-    )
-    .get(
-      "/settings/learning/proposals",
-      route("listLearningProposals"),
-      adminGone,
-    )
-    .get(
-      "/settings/learning/proposals/:proposalId",
-      route("getLearningProposal"),
-      adminGone,
-    )
-    .post(
-      "/settings/learning/proposals/:proposalId/approve",
-      route("approveLearningProposal"),
-      adminGone,
-    )
-    .post(
-      "/settings/learning/proposals/:proposalId/reject",
-      route("rejectLearningProposal"),
-      adminGone,
-    )
-    .get(
-      "/settings/learning/insights/:insightId/evidence",
-      route("getLearningEvidence"),
-      adminGone,
-    )
-    .get(
-      "/settings/learning/runs",
-      route("listOrganizationLearningRuns"),
-      adminGone,
-    );
+    .get(L, r("getLearningSettings"), g)
+    .patch(L, r("updateLearningSettings"), g)
+    .post(`${L}/create-container`, r("createAutomaticLearningSpace"), g)
+    .get(`${L}/overview`, r("getLearningOverview"), g)
+    .get(`${L}/skills`, r("listPublishedSkills"), g)
+    .get(`${L}/skills/:skillName`, r("getPublishedSkill"), g)
+    .get(`${L}/proposals`, r("listLearningProposals"), g)
+    .get(`${L}/proposals/:proposalId`, r("getLearningProposal"), g)
+    .post(`${L}/proposals/:proposalId/approve`, r("approveLearningProposal"), g)
+    .post(`${L}/proposals/:proposalId/reject`, r("rejectLearningProposal"), g)
+    .get(`${L}/insights/:insightId/evidence`, r("getLearningEvidence"), g)
+    .get(`${L}/runs`, r("listOrganizationLearningRuns"), g);
 }
 
 export type LearningGoneAdminRoutes = ReturnType<

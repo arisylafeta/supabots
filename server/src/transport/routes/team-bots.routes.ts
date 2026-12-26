@@ -47,7 +47,7 @@ function mapErr(c: O.OrgContext, error: unknown) {
   if (error instanceof TeamBotForbiddenError)
     return O.problem(c, 403, error.message);
   if (error instanceof TeamBotNotFoundError)
-    return O.problem(c, 404, error.message, { code: "team_bot_not_found" });
+    return O.problem(c, 404, error.message, "team_bot_not_found");
   if (error instanceof TeamBotRefusedError || error instanceof z.ZodError)
     return O.problem(c, 400, error.message);
   throw error;
@@ -62,7 +62,7 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
   const teamBots = deps.coworker?.teamBots;
   const sharedUse = deps.coworker?.shared?.use;
   const notFound = (c: O.OrgContext) =>
-    O.problem(c, 404, "Team Bot not found.", { code: "team_bot_not_found" });
+    O.problem(c, 404, "Team Bot not found.", "team_bot_not_found");
   const noTeamBots = (c: O.OrgContext) =>
     O.unavail(
       c,
@@ -129,9 +129,7 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
           c,
           400,
           "Teams are not available in this deployment.",
-          {
-            code: "invalid_request",
-          },
+          "invalid_request",
         );
       }
       if (!teamBots) return noTeamBots(c);
@@ -216,9 +214,7 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
       r2("explainAuditEvent"),
       whatIfAdmin,
       (c) =>
-        O.problem(c, 404, "Audit event not found.", {
-          code: "audit_event_not_found",
-        }),
+        O.problem(c, 404, "Audit event not found.", "audit_event_not_found"),
     );
 }
 

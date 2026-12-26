@@ -37,7 +37,7 @@ export function createBotGrantsRoutes(deps: PluginTransportDeps) {
     (msg: string) => async (c: Parameters<typeof O.readJsonObject>[0]) => {
       const body = (await O.readJsonObject(c)) ?? {};
       if (typeof body.appId !== "string" || !body.appId) {
-        return O.problem(c, 400, msg, { code: "invalid_request" });
+        return O.problem(c, 400, msg, "invalid_request");
       }
       const denied = O.requireOrgAdmin(c);
       return denied ?? O.problem(c, 410, GRANT_TRANSLATE_GONE);
@@ -67,9 +67,12 @@ export function createBotGrantsRoutes(deps: PluginTransportDeps) {
         const body = (await O.readJsonObject(c)) ?? {};
         const appId = typeof body.appId === "string" ? body.appId : "";
         if (!appId)
-          return O.problem(c, 400, "Name the app whose actions change.", {
-            code: "invalid_request",
-          });
+          return O.problem(
+            c,
+            400,
+            "Name the app whose actions change.",
+            "invalid_request",
+          );
         if (!grantsSvc) return appsUnconfigured(c);
         const { appId: _a, ...rest } = body;
         const out = await grantsSvc.batchUpdate(
@@ -97,8 +100,7 @@ export function createBotGrantsRoutes(deps: PluginTransportDeps) {
       async (c) => {
         const [botId, grantId] = [c.req.param("botId"), c.req.param("grantId")];
         const parsed = parseGrantId(grantId);
-        if (!parsed)
-          return O.problem(c, 400, BAD_GRANT_ID, { code: "invalid_grant" });
+        if (!parsed) return O.problem(c, 400, BAD_GRANT_ID, "invalid_grant");
         if (!grantsSvc) return appsUnconfigured(c);
         const body = (await O.readJsonObject(c)) ?? {};
         const out = await grantsSvc.grantOne(c.var.actor, {
@@ -129,8 +131,7 @@ export function createBotGrantsRoutes(deps: PluginTransportDeps) {
       route("deleteBotGrant", 204),
       async (c) => {
         const parsed = parseGrantId(c.req.param("grantId"));
-        if (!parsed)
-          return O.problem(c, 400, BAD_GRANT_ID, { code: "invalid_grant" });
+        if (!parsed) return O.problem(c, 400, BAD_GRANT_ID, "invalid_grant");
         if (!grantsSvc) return appsUnconfigured(c);
         const out = await grantsSvc.revokeOne(c.var.actor, {
           kind: parsed.kind,
@@ -158,9 +159,12 @@ export function createBotGrantsRoutes(deps: PluginTransportDeps) {
     })
     .get("/bots/:botId/apps/:appId", route("getBotApp"), async (c) => {
       if (!accessSvc)
-        return O.problem(c, 404, "That app hasn't been added.", {
-          code: "app_not_found",
-        });
+        return O.problem(
+          c,
+          404,
+          "That app hasn't been added.",
+          "app_not_found",
+        );
       const out = await accessSvc.getBotApp(
         c.var.actor,
         c.req.param("botId"),

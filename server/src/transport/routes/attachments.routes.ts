@@ -44,9 +44,7 @@ export function createAttachmentsRoutes(deps: AttachmentsRouteDeps) {
             c,
             413,
             "Attachment upload exceeds the maximum allowed size.",
-            {
-              code: "payload_too_large",
-            },
+            "payload_too_large",
           ),
       }),
       async (c) => {
@@ -133,9 +131,12 @@ export function createAttachmentsRoutes(deps: AttachmentsRouteDeps) {
       bodyLimit({
         maxSize: 25 * 1024 * 1024,
         onError: (c) =>
-          O.problem(c, 413, "Audio upload exceeds the maximum allowed size.", {
-            code: "payload_too_large",
-          }),
+          O.problem(
+            c,
+            413,
+            "Audio upload exceeds the maximum allowed size.",
+            "payload_too_large",
+          ),
       }),
       async (c) => {
         if (!provider) {

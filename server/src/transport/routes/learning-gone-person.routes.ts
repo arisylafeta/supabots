@@ -1,88 +1,34 @@
-import {
-  goneHandler,
-  type OrgContext,
-  orgFactory,
-  selfOnly,
-  tagOp,
-} from "../org";
+import { type OrgContext, orgFactory, selfOnly, tagOp } from "../org";
+import { learningGone } from "./learning-gone-admin.routes";
 
-const route = tagOp("Learning");
-
-const GONE =
-  "Learning has been removed. Bots still remember personal memories and standing rules.";
-const personGone = (c: OrgContext) =>
-  (c.var.actor.role === "admin" ? null : selfOnly(c)) ??
-  goneHandler(GONE, "learning_removed")(c);
+const r = tagOp("Learning");
+const P = "/people/:personId";
+const LP = `${P}/learning-proposals`;
+const LS = `${P}/learned-skills/:skillName`;
+const g = (c: OrgContext) =>
+  (c.var.actor.role === "admin" ? null : selfOnly(c)) ?? learningGone(c);
 
 /** Retired per-person Learning endpoints returning RFC-9457 410 Gone (13 chained routes). */
 export function createLearningGonePersonRoutes() {
   return orgFactory
     .createApp()
+    .get(`${P}/learning-settings`, r("getPersonLearningSettings"), g)
+    .patch(`${P}/learning-settings`, r("updatePersonLearningSettings"), g)
+    .get(`${P}/learning-review`, r("getPersonLearningReview"), g)
+    .get(LP, r("listPersonLearningProposals"), g)
+    .get(`${LP}/:proposalId`, r("getPersonLearningProposal"), g)
+    .post(`${LP}/:proposalId/approve`, r("approvePersonLearningProposal"), g)
+    .post(`${LP}/:proposalId/reject`, r("rejectPersonLearningProposal"), g)
     .get(
-      "/people/:personId/learning-settings",
-      route("getPersonLearningSettings"),
-      personGone,
+      `${P}/learning-insights/:insightId/evidence`,
+      r("getPersonLearningEvidence"),
+      g,
     )
-    .patch(
-      "/people/:personId/learning-settings",
-      route("updatePersonLearningSettings"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/learning-review",
-      route("getPersonLearningReview"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/learning-proposals",
-      route("listPersonLearningProposals"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/learning-proposals/:proposalId",
-      route("getPersonLearningProposal"),
-      personGone,
-    )
-    .post(
-      "/people/:personId/learning-proposals/:proposalId/approve",
-      route("approvePersonLearningProposal"),
-      personGone,
-    )
-    .post(
-      "/people/:personId/learning-proposals/:proposalId/reject",
-      route("rejectPersonLearningProposal"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/learning-insights/:insightId/evidence",
-      route("getPersonLearningEvidence"),
-      personGone,
-    )
-    .post(
-      "/people/:personId/learning-runs",
-      route("startPersonLearningRun"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/recording-titles",
-      route("getRecordingTitles"),
-      personGone,
-    )
-    .get(
-      "/people/:personId/learned-skills/:skillName",
-      route("getLearnedSkill"),
-      personGone,
-    )
-    .patch(
-      "/people/:personId/learned-skills/:skillName",
-      route("updateLearnedSkill"),
-      personGone,
-    )
-    .post(
-      "/people/:personId/learned-skills/:skillName/share",
-      route("requestSkillSharing"),
-      personGone,
-    );
+    .post(`${P}/learning-runs`, r("startPersonLearningRun"), g)
+    .get(`${P}/recording-titles`, r("getRecordingTitles"), g)
+    .get(LS, r("getLearnedSkill"), g)
+    .patch(LS, r("updateLearnedSkill"), g)
+    .post(`${LS}/share`, r("requestSkillSharing"), g);
 }
 
 export type LearningGonePersonRoutes = ReturnType<

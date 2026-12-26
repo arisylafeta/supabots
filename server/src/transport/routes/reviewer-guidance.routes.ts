@@ -10,7 +10,7 @@ export interface ReviewerGuidanceRouteDeps {
 export function createReviewerGuidanceRoutes(deps: ReviewerGuidanceRouteDeps) {
   const hasApprovals = Boolean(deps.coworker?.approvals);
   const gone = (c: O.OrgContext) =>
-    O.problem(c, 410, "This endpoint has been removed.", { code: "gone" });
+    O.problem(c, 410, "This endpoint has been removed.", "gone");
   const unconfigured = (c: O.OrgContext) =>
     hasApprovals
       ? gone(c)

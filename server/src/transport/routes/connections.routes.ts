@@ -65,9 +65,12 @@ export function createConnectionsRoutes(deps: ConnectionTransportDeps) {
           (r) => !isSharedHolder(r) && r.serverId === appId,
         );
         if (!found) {
-          return O.problem(c, 404, "Connection not found.", {
-            code: "connection_not_found",
-          });
+          return O.problem(
+            c,
+            404,
+            "Connection not found.",
+            "connection_not_found",
+          );
         }
         return c.json(mapPersonConnection(found), 200);
       },

@@ -49,9 +49,12 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
       );
       return found
         ? c.json(mapSkill(found, c), 200)
-        : O.problem(c, 404, `There's no skill called ${slug}.`, {
-            code: "skill_not_found",
-          });
+        : O.problem(
+            c,
+            404,
+            `There's no skill called ${slug}.`,
+            "skill_not_found",
+          );
     })
     .put("/skills/:skillId", r1("replaceSkill"), async (c) => {
       if (!skillsSvc) return appsUnconfigured(c);
@@ -124,7 +127,7 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
             c,
             403,
             "Only an admin can browse the wider app directory.",
-            { code: "admin_only" },
+            "admin_only",
           );
         const plugins = appsSvc ? await appsSvc.readPlugins(c.var.actor) : null;
         const added = new Set((plugins?.servers ?? []).map((s) => s.id));

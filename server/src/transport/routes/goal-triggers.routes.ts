@@ -9,7 +9,10 @@ import type {
 import * as O from "../org";
 import { mapGoalError, sharedAppsSpread } from "./goals.routes";
 
-const route = O.tagOp("Goals");
+const r = O.tagOp("Goals");
+const T = "/goals/:goalId/triggers";
+const TI = `${T}/:goalTriggerId`;
+const G = "/github-event-sources";
 
 function toTrigger(t: TriggerRecord, emailDomain?: string | null) {
   const { responsibilityId, ...rest } = t;
@@ -29,16 +32,16 @@ function toTrigger(t: TriggerRecord, emailDomain?: string | null) {
 }
 
 function toGithubSource(row: object) {
-  const r = row as Record<string, unknown>;
-  const id = String(r.id);
+  const rec = row as Record<string, unknown>;
+  const id = String(rec.id);
   return {
     id,
     source: "github" as const,
-    repository: String(r.repository ?? ""),
-    createdAt: O.toIsoString(r.createdAt) ?? O.EPOCH_ISO,
+    repository: String(rec.repository ?? ""),
+    createdAt: O.toIsoString(rec.createdAt) ?? O.EPOCH_ISO,
     webhookPath:
-      typeof r.webhookPath === "string"
-        ? r.webhookPath
+      typeof rec.webhookPath === "string"
+        ? rec.webhookPath
         : `/api/events/github/${id}`,
   };
 }
@@ -70,58 +73,50 @@ export function createGoalTriggersRoutes(deps: GoalTriggersRouteDeps) {
   );
   const exposure = async (c: O.OrgContext, goalId: string) => {
     const botId = await sharedUse?.botForResponsibility(goalId);
-    return sharedAppsSpread(
-      botId
-        ? await afterExposureChange(sharedUse, c.var.actor, botId)
-        : undefined,
-    );
+    const ex = botId
+      ? await afterExposureChange(sharedUse, c.var.actor, botId)
+      : undefined;
+    return sharedAppsSpread(ex);
   };
   const toggle = (c: O.OrgContext, enabled: boolean) =>
-    runT(c, async (t) =>
-      c.json(
-        {
-          trigger: toTrigger(
-            await t.store.setEnabled(
-              c.var.actor.id,
-              c.req.param("goalTriggerId") ?? "",
-              enabled,
-            ),
-            t.emailDomain,
-          ),
-        },
-        200,
-      ),
-    );
+    runT(c, async (t) => {
+      const id = c.req.param("goalTriggerId") ?? "";
+      const row = await t.store.setEnabled(c.var.actor.id, id, enabled);
+      return c.json({ trigger: toTrigger(row, t.emailDomain) }, 200);
+    });
 
   return O.orgFactory
     .createApp()
-    .get("/goals/:goalId/triggers", route("listGoalTriggers"), (c) =>
+    .get(T, r("listGoalTriggers"), (c) =>
       !triggers
         ? c.json({ triggers: [], nextCursor: null }, 200)
-        : runT(c, async (t) =>
-            c.json(
+        : runT(c, async (t) => {
+            const list = await t.store.list(
+              c.var.actor.id,
+              c.req.param("goalId"),
+            );
+            return c.json(
               {
-                triggers: (
-                  await t.store.list(c.var.actor.id, c.req.param("goalId"))
-                ).map((x) => toTrigger(x, t.emailDomain)),
+                triggers: list.map((x) => toTrigger(x, t.emailDomain)),
                 nextCursor: null,
               },
               200,
-            ),
-          ),
+            );
+          }),
     )
-    .post("/goals/:goalId/triggers", route("createGoalTrigger", 201), (c) =>
+    .post(T, r("createGoalTrigger", 201), (c) =>
       runT(c, async (t) => {
         const body = await O.readJsonObject(c);
         if (!body || !("config" in body))
           return O.problem(c, 400, "Supply a trigger config.");
         const goalId = c.req.param("goalId");
+        const secret =
+          typeof body.secret === "string" && body.secret
+            ? body.secret
+            : undefined;
         const created = await t.store.create(c.var.actor.id, goalId, {
           config: body.config,
-          secret:
-            typeof body.secret === "string" && body.secret
-              ? body.secret
-              : undefined,
+          secret,
         });
         return c.json(
           {
@@ -133,100 +128,70 @@ export function createGoalTriggersRoutes(deps: GoalTriggersRouteDeps) {
         );
       }),
     )
-    .patch(
-      "/goals/:goalId/triggers/:goalTriggerId",
-      route("updateGoalTrigger"),
-      (c) =>
-        runT(c, async (t) => {
-          const body = await O.readJsonObject(c);
-          if (!body || !("config" in body))
-            return O.problem(c, 400, "Supply a trigger config.");
-          const updated = await t.store.update(
-            c.var.actor.id,
-            c.req.param("goalTriggerId"),
-            { config: body.config },
-          );
-          return c.json(
-            {
-              trigger: toTrigger(updated, t.emailDomain),
-              ...(await exposure(c, updated.responsibilityId)),
-            },
-            200,
-          );
-        }),
+    .patch(TI, r("updateGoalTrigger"), (c) =>
+      runT(c, async (t) => {
+        const body = await O.readJsonObject(c);
+        if (!body || !("config" in body))
+          return O.problem(c, 400, "Supply a trigger config.");
+        const updated = await t.store.update(
+          c.var.actor.id,
+          c.req.param("goalTriggerId"),
+          { config: body.config },
+        );
+        return c.json(
+          {
+            trigger: toTrigger(updated, t.emailDomain),
+            ...(await exposure(c, updated.responsibilityId)),
+          },
+          200,
+        );
+      }),
     )
-    .delete(
-      "/goals/:goalId/triggers/:goalTriggerId",
-      route("deleteGoalTrigger", 204),
-      (c) =>
-        runT(c, async (t) => {
-          await t.store.remove(c.var.actor.id, c.req.param("goalTriggerId"));
-          return c.body(null, 204);
-        }),
+    .delete(TI, r("deleteGoalTrigger", 204), (c) =>
+      runT(c, async (t) => {
+        await t.store.remove(c.var.actor.id, c.req.param("goalTriggerId"));
+        return c.body(null, 204);
+      }),
     )
-    .post(
-      "/goals/:goalId/triggers/:goalTriggerId/enable",
-      route("enableGoalTrigger"),
-      (c) => toggle(c, true),
+    .post(`${TI}/enable`, r("enableGoalTrigger"), (c) => toggle(c, true))
+    .post(`${TI}/disable`, r("disableGoalTrigger"), (c) => toggle(c, false))
+    .get(`${TI}/secret`, r("getGoalTriggerSecret"), (c) =>
+      runT(c, async (t) => {
+        const secret = await t.store.revealSecret(
+          c.var.actor.id,
+          c.req.param("goalTriggerId"),
+        );
+        return c.json({ secret: secret ?? null }, 200);
+      }),
     )
-    .post(
-      "/goals/:goalId/triggers/:goalTriggerId/disable",
-      route("disableGoalTrigger"),
-      (c) => toggle(c, false),
+    .post(`${TI}/replace-secret`, r("replaceGoalTriggerSecret"), (c) =>
+      runT(c, async (t) => {
+        const body = await O.readJsonObject(c);
+        const secret =
+          typeof body?.secret === "string" ? body.secret : undefined;
+        const res = await t.store.setSecret(
+          c.var.actor.id,
+          c.req.param("goalTriggerId"),
+          secret,
+        );
+        return c.json(
+          {
+            trigger: toTrigger(res.trigger, t.emailDomain),
+            secret: res.secret ?? null,
+          },
+          200,
+        );
+      }),
     )
-    .get(
-      "/goals/:goalId/triggers/:goalTriggerId/secret",
-      route("getGoalTriggerSecret"),
-      (c) =>
-        runT(c, async (t) =>
-          c.json(
-            {
-              secret:
-                (await t.store.revealSecret(
-                  c.var.actor.id,
-                  c.req.param("goalTriggerId"),
-                )) ?? null,
-            },
-            200,
-          ),
-        ),
-    )
-    .post(
-      "/goals/:goalId/triggers/:goalTriggerId/replace-secret",
-      route("replaceGoalTriggerSecret"),
-      (c) =>
-        runT(c, async (t) => {
-          const body = await O.readJsonObject(c);
-          const r = await t.store.setSecret(
-            c.var.actor.id,
-            c.req.param("goalTriggerId"),
-            typeof body?.secret === "string" ? body.secret : undefined,
-          );
-          return c.json(
-            {
-              trigger: toTrigger(r.trigger, t.emailDomain),
-              secret: r.secret ?? null,
-            },
-            200,
-          );
-        }),
-    )
-    .get("/github-event-sources", route("listGithubEventSources"), (c) =>
+    .get(G, r("listGithubEventSources"), (c) =>
       !bindings
         ? c.json({ githubEventSources: [], nextCursor: null }, 200)
-        : runG(c, async (b) =>
-            c.json(
-              {
-                githubEventSources: (await b.list(c.var.actor.id)).map(
-                  toGithubSource,
-                ),
-                nextCursor: null,
-              },
-              200,
-            ),
-          ),
+        : runG(c, async (b) => {
+            const rows = (await b.list(c.var.actor.id)).map(toGithubSource);
+            return c.json({ githubEventSources: rows, nextCursor: null }, 200);
+          }),
     )
-    .post("/github-event-sources", route("createGithubEventSource", 201), (c) =>
+    .post(G, r("createGithubEventSource", 201), (c) =>
       runG(c, async (b) => {
         const body = await O.readJsonObject(c);
         if (
@@ -242,8 +207,8 @@ export function createGoalTriggersRoutes(deps: GoalTriggersRouteDeps) {
       }),
     )
     .delete(
-      "/github-event-sources/:githubEventSourceId",
-      route("deleteGithubEventSource", 204),
+      `${G}/:githubEventSourceId`,
+      r("deleteGithubEventSource", 204),
       (c) =>
         runG(c, async (b) => {
           await b.remove(c.var.actor.id, c.req.param("githubEventSourceId"));

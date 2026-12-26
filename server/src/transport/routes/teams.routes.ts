@@ -16,7 +16,7 @@ const enterpriseOnly = (c: OrgContext) =>
     501,
   );
 const teamNotFound = (c: OrgContext) =>
-  problem(c, 404, "Team not found.", { code: "team_not_found" });
+  problem(c, 404, "Team not found.", "team_not_found");
 
 /** Org-scoped Teams routes (8 chained routes, enterprise 501/404 stub). */
 export function createTeamsRoutes() {

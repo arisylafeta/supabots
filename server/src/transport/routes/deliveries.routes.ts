@@ -169,9 +169,7 @@ export function createDeliveriesRoutes(deps: DeliveriesRouteDeps) {
       O.selfOnlyMw,
       (c) =>
         !delivery
-          ? O.problem(c, 404, "Destination not found.", {
-              code: "destination_not_found",
-            })
+          ? O.problem(c, 404, "Destination not found.", "destination_not_found")
           : run(c, async (d) => {
               await d.store.removeBinding(
                 c.var.actor.id,
