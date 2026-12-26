@@ -11,15 +11,14 @@ SupaBots discovers every built-in Background Agent from a single JSON manifest u
    - Place a clean monochrome SVG at `shared/marks/<mark>.svg` and reference `"mark": "<mark>"` (without `.svg`), or set `"mark": null`.
 3. **Regenerate the catalog artifacts**
    ```sh
-   bun run scripts/build-background-agents-registry.ts
+   bun run sync:registries
    ```
    This updates:
    - `shared/background-agents/registry/index.ts` (generated barrel imported by `shared/background-agents/index.ts`)
    - `shared/background-agents/registry.json` (compiled OSS catalog)
-   - `shared/background-agents/agent.schema.json` (Draft 2020-12 JSON Schema)
 4. **Verify before opening a PR**
    ```sh
-   bun run scripts/build-background-agents-registry.ts --check
+   bun run sync:registries --check
    bun test shared/background-agents/
    ```
    CI runs both checks automatically.

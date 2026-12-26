@@ -57,12 +57,13 @@ Never add top-level `registry.register()` side effects or manual `z.toJSONSchema
 
 ### Adding a Built-In Tool (`<= 10 min`, `<= 35 LOC` for minimal read tools)
 
-1. Run `bun run scaffold tool <toolset>/<snake_name>`.
-2. Implement `export default defineTool({ name, label, toolset, description, promptSnippet, access, input: z.object(...).strict(), execute })`.
+1. Run `bun run scaffold tool <toolset>/<snake_name>` (existing toolsets: `core`, `bots`, `host`, `media`, `web`, or create a new kebab-case toolset directory).
+2. Implement `export default defineTool({ name, label, toolset, description, promptSnippet, access, deferred: true, input: z.object(...).strict(), execute })`.
+   - Keep `deferred: true` (the scaffold default) so new tools stay out of Turn-1 upfront context and load on demand via `list_tools` / `search_tools`. Only omit `deferred: true` for always-on core primitives.
    - Use `access: "read" | "write" | "destructive" | "external"` (`actionKind` required when `access !== "read"`).
    - Throw plain `Error` on failure; never catch/swallow refusal errors (`DeniedError`, `RejectedError`, `CorrectedError`).
 3. Add an offline co-located `.tool.test.ts` verifying strict schema rejection and org-scope isolation.
-4. Run `bun run sync:registries --check && bun test <your-test> && bun run lint`.
+4. Run `bun run sync:registries && bun run sync:registries --check && bun test <your-test> && bunx biome check <your-files>`.
 
 ### Adding a Background Agent (`<= 10 min`, `1 JSON file`)
 
@@ -94,9 +95,8 @@ SupaBots enforces its architectural invariants mechanically via `bun run scoreca
 
 ```sh
 bun run sync:registries --check
-bun run scorecard:check
-bun run format:check
-bun run lint
+bun run scorecard -- --check=constitutional   # use `bun run scorecard:check` on refactors
+bunx biome check <your-changed-files>
 bun run typecheck
 bun run test:offline
 ```

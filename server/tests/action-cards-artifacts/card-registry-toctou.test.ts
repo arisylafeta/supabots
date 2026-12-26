@@ -82,10 +82,16 @@ describe("1-file *.card.ts registry & shared/action-card.ts barrel parity", () =
     expect(sync.drifted).toEqual([]);
     expect(sync.errors).toEqual([]);
 
-    expect(REGISTERED_ACTION_CARDS.map((c) => c.kind).sort()).toEqual(
-      [...ACTION_CARD_ARCHETYPES].sort(),
+    const registeredKinds = new Set<string>(
+      REGISTERED_ACTION_CARDS.map((c) => c.kind),
     );
-    expect(ACTION_CARD_SPEC_BY_KIND.size).toBe(7);
+    for (const coreKind of ACTION_CARD_ARCHETYPES) {
+      expect(registeredKinds.has(coreKind)).toBe(true);
+    }
+    expect(ACTION_CARD_SPEC_BY_KIND.size).toBe(REGISTERED_ACTION_CARDS.length);
+    expect(ACTION_CARD_SPEC_BY_KIND.size).toBeGreaterThanOrEqual(
+      ACTION_CARD_ARCHETYPES.length,
+    );
 
     for (const kind of ACTION_CARD_ARCHETYPES) {
       const spec = getActionCardSpec(kind);

@@ -14,7 +14,7 @@
     "monoliths_over_500_loc": 111,
     "monoliths_over_600_loc": 86,
     "p95_prod_file_loc": 562,
-    "prod_handwritten_loc": 407946,
+    "prod_handwritten_loc": 407940,
     "runtime_loc": 2705,
     "server_boot_loc": 326,
     "server_direct_deps": 29,

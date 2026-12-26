@@ -10,37 +10,34 @@ import type {
 import { REGISTERED_ACTION_CARDS } from "./registry.generated";
 
 export type RegisteredActionCardSpec = (typeof REGISTERED_ACTION_CARDS)[number];
-
+export type RegisteredActionCardKind = RegisteredActionCardSpec["kind"];
 export const ACTION_CARD_SPECS: readonly RegisteredActionCardSpec[] =
   REGISTERED_ACTION_CARDS;
-
 export const ACTION_CARD_SPEC_BY_KIND: ReadonlyMap<
-  ActionCardArchetype,
+  string,
   RegisteredActionCardSpec
 > = new Map(REGISTERED_ACTION_CARDS.map((spec) => [spec.kind, spec]));
 
 export function getActionCardSpec(
-  archetype: ActionCardArchetype,
+  archetype: RegisteredActionCardKind | (string & {}),
 ): RegisteredActionCardSpec {
   const spec = ACTION_CARD_SPEC_BY_KIND.get(archetype);
-  if (!spec) {
-    throw new Error(`Unknown action card archetype "${archetype}".`);
-  }
+  if (!spec) throw new Error(`Unknown action card archetype "${archetype}".`);
   return spec;
 }
 
 export function isApprovalGateArchetype(
-  archetype: ActionCardArchetype,
+  archetype: RegisteredActionCardKind | (string & {}),
 ): boolean {
   return getActionCardSpec(archetype).requiresActionDigest;
 }
 
 export function resolveCardArchetype(card: {
-  kind: ActionCardKind;
+  kind: ActionCardKind | RegisteredActionCardKind;
   preview?: ActionCardPreview | null;
   sourceKind?: ActionCardSourceKind;
   status?: ActionCardStatus;
-}): ActionCardArchetype {
+}): ActionCardArchetype | RegisteredActionCardKind {
   switch (card.kind) {
     case "approval":
     case "draft":
@@ -49,13 +46,10 @@ export function resolveCardArchetype(card: {
     case "choice":
       return "decision";
     case "questions":
-      return "questions";
     case "merge":
-      return "merge";
     case "media":
-      return "media";
     case "browser_control":
-      return "browser_control";
+      return card.kind;
     case "briefing":
     case "steps":
     case "artifact":
@@ -64,16 +58,16 @@ export function resolveCardArchetype(card: {
         (card.sourceKind === "approval" ||
           card.sourceKind === "background_agent") &&
         card.status === "needs_you"
-      ) {
+      )
         return "approval";
-      }
       if (
         card.sourceKind === "background_agent" &&
         (card.kind === "steps" || card.kind === "artifact")
-      ) {
+      )
         return "approval";
-      }
       return "briefing";
+    default:
+      return ACTION_CARD_SPEC_BY_KIND.get(card.kind)?.kind ?? "briefing";
   }
 }
 

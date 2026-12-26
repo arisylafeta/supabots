@@ -7,6 +7,7 @@ export default defineTool({
   description: "Describe what {{LABEL}} does for the Bot.",
   promptSnippet: "Use {{NAME}} when you need {{LABEL}}.",
   access: "read",
+  deferred: true,
   input: z
     .object({
       query: z.string().min(1).max(200),
