@@ -1,4 +1,3 @@
-import type { Attachment } from "@/lib/chat/attachment-types";
 import {
   getChipsByTrigger,
   isSegmentsEmpty,
@@ -7,6 +6,8 @@ import {
   segmentsToPlainText,
   text,
 } from "prompt-area/helpers";
+import type { Attachment } from "@/lib/chat/attachment-types";
+import type { CommandKind, CommandOption } from "@/lib/chat/command-option";
 
 /**
  * Pure boundary between prompt-area segments and OpenBot's message draft model.
@@ -94,29 +95,7 @@ export function enforceSingleAgent(segments: Segment[]): Segment[] {
   return mergeAdjacentTextSegments(kept);
 }
 
-/**
- * What a `/command` does once it has been picked from the dropdown.
- *
- * - `chip` keeps the chip in the message, so the runtime receives it as structured data.
- * - `prompt` expands into editable text, for the channel's seeded suggested prompts.
- * - `action` runs client-side and never reaches the runtime.
- *
- * prompt-area always resolves a dropdown selection into a chip, so `prompt` and `action` are
- * applied here on the next change instead of being special-cased inside the editor.
- */
-export type CommandKind = "chip" | "prompt" | "action";
-
-export type CommandOption = {
-  id: string;
-  name: string;
-  description?: string;
-  /** Defaults to `chip`. */
-  kind?: CommandKind;
-  /** Text substituted for the command when `kind` is `prompt`. */
-  prompt?: string;
-  /** Side effect run when `kind` is `action`. */
-  run?: () => void;
-};
+export type { CommandKind, CommandOption };
 
 export type AppliedCommands = {
   segments: Segment[];

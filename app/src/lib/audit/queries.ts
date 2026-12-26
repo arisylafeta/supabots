@@ -1,5 +1,4 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import type { AuditEvent } from "@/components/audit/audit-cells";
 import {
   exportAuditEvents,
   getAuditEventVocabulary,
@@ -11,6 +10,7 @@ import type {
   ListAuditEventsParams,
 } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
+import type { AuditEvent } from "./types";
 
 export const auditKeys = {
   all: ["audit-events"] as const,

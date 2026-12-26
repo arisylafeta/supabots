@@ -1,6 +1,6 @@
-import type { Message } from "@openbot/shared/ag-ui-types";
 import type { ReactNode } from "react";
-import { ConversationView } from "@/components/channels/conversation-view";
+import { PendingChatShell } from "@/components/chat/pending-chat-shell";
+import type { BotChatMessage } from "@/lib/chat/types";
 import { cn } from "@/lib/utils";
 
 export interface TranscriptSkeletonProps {
@@ -11,15 +11,13 @@ export interface TranscriptSkeletonProps {
   className?: string;
 }
 
-const NO_MESSAGES: readonly Message[] = [];
+const NO_MESSAGES: readonly BotChatMessage[] = [];
 const ignoreSubmit = () => undefined;
 
 /**
- * A conversation while its read is on the way: the real `ConversationView`, full height, restoring
- * its transcript (`RestoringTranscript`: the one `role="status"`) with its composer docked and
- * disabled at the bottom. The chat takes over in exactly the same geometry, so the composer never
- * jumps up the pane when messages land. Disabled rather than open: words typed into a box that is
- * about to unmount would be lost.
+ * A conversation while its read is on the way: the unified `PendingChatShell` (`MessageList`
+ * in its loading state + disabled docked `Composer`), keeping the exact same geometry as
+ * `ChannelChat` so nothing shifts when messages arrive.
  */
 export function TranscriptSkeleton({
   channelId,
@@ -34,13 +32,13 @@ export function TranscriptSkeleton({
       )}
       data-slot="transcript-skeleton"
     >
-      <ConversationView
+      <PendingChatShell
         {...(channelId ? { channelId } : {})}
         disabled
+        loading
         messages={NO_MESSAGES}
         modelPicker={modelPicker}
         onSubmit={ignoreSubmit}
-        restoring
       />
     </div>
   );

@@ -1,4 +1,3 @@
-import type { Message } from "@openbot/shared/ag-ui-types";
 import { IconPlus } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
@@ -17,14 +16,17 @@ import {
   ConversationTitle,
 } from "@/components/channels/conversation-header";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
-import { ConversationView } from "@/components/channels/conversation-view";
 import { InlineNotice } from "@/components/channels/inline-notice";
-import { seedMessage } from "@/components/channels/transcript-messages";
+import {
+  createSeedChatMessage,
+  PendingChatShell,
+} from "@/components/chat/pending-chat-shell";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { GlassIconButton } from "@/components/liquid";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import { useStartChannel } from "@/lib/channels/start";
+import type { BotChatMessage } from "@/lib/chat/types";
 import { useAttachmentLimits } from "@/lib/deployment/queries";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
 import { useDraftModel } from "@/lib/models/run-model";
@@ -91,7 +93,7 @@ function NewConversation({ composition }: { composition: string }) {
 
   const [error, setError] = useState<string | null>(null);
   // Optimistic seed shown before the first channel record exists.
-  const [sent, setSent] = useState<Message | null>(null);
+  const [sent, setSent] = useState<BotChatMessage | null>(null);
 
   // Stale or private `?agent=` values are ignored because the roster is permission-filtered.
   const listed = profiles?.find((profile) => profile.id === agent);
@@ -157,7 +159,7 @@ function NewConversation({ composition }: { composition: string }) {
       return;
 
     setError(null);
-    setSent(seedMessage(draft.text, newId()));
+    setSent(createSeedChatMessage(draft.text, newId()));
 
     try {
       await startChosen(
@@ -276,12 +278,24 @@ function NewConversation({ composition }: { composition: string }) {
             </div>
           </div>
         ) : (
-          <ConversationView
+          <PendingChatShell
             agents={toAgentOptions(selected)}
-            autoFocus={recipients.length > 0}
-            commands={skillCommands}
-            holdsFilesUntilSent
             attachmentLimits={attachmentLimits}
+            autoFocus={recipients.length > 0}
+            avatarDesign={activeBot?.avatarDesign}
+            botId={activeBot?.id}
+            botName={activeBot?.name ?? "Bot"}
+            botSeed={activeBot?.avatarSeed ?? activeBot?.id ?? "new"}
+            commands={skillCommands}
+            disabled={Boolean(loadError) || waitingForUrlAgent || !activeBot}
+            holdsFilesUntilSent
+            {...(activeBot
+              ? {
+                  intro: <ConversationIntro agent={activeBot} />,
+                  placeholder: `Message ${activeBot.name}…`,
+                }
+              : {})}
+            messages={sent ? [sent] : []}
             modelPicker={
               <ModelPicker
                 catalogue={pickable ? models.data : undefined}
@@ -290,11 +304,15 @@ function NewConversation({ composition }: { composition: string }) {
                 value={draftModel.value}
               />
             }
-            disabled={Boolean(loadError) || waitingForUrlAgent || !activeBot}
-            {...(activeBot
-              ? { intro: <ConversationIntro agent={activeBot} /> }
-              : {})}
-            messages={sent ? [sent] : []}
+            notice={
+              loadError || error ? (
+                <InlineNotice className="mb-2">
+                  {loadError ?? error}
+                </InlineNotice>
+              ) : null
+            }
+            onSubmit={submit}
+            pending={pending}
             starterSuggestions={
               activeBot && !sent ? (
                 <StarterSuggestions
@@ -312,15 +330,6 @@ function NewConversation({ composition }: { composition: string }) {
                 />
               ) : undefined
             }
-            notice={
-              loadError || error ? (
-                <InlineNotice className="mb-2">
-                  {loadError ?? error}
-                </InlineNotice>
-              ) : null
-            }
-            onSubmit={submit}
-            pending={pending}
           />
         )}
       </div>

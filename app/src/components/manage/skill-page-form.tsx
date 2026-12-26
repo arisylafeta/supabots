@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import type { ReactNode } from "react";
-import { PrimaryButton } from "@/components/liquid";
 import { PageCard, PageSection } from "@/components/layout/page-shell";
+import { PrimaryButton } from "@/components/liquid";
 import { FormActionBar, InlineNotice } from "@/components/manage/liquid-parts";
 import { SkillTools } from "@/components/skills/skill-tools";
 import { Button } from "@/components/ui/button";

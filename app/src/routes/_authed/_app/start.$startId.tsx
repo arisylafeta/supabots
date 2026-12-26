@@ -1,4 +1,3 @@
-import type { Message } from "@openbot/shared/ag-ui-types";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
@@ -11,43 +10,34 @@ import {
   ConversationIntro,
   ConversationIntroPlaceholder,
 } from "@/components/channels/conversation-intro";
-import { ConversationView } from "@/components/channels/conversation-view";
-import { seedMessage } from "@/components/channels/transcript-messages";
+import {
+  createSeedChatMessage,
+  PendingChatShell,
+} from "@/components/chat/pending-chat-shell";
 import { agentListQueryOptions, agentQueryOptions } from "@/lib/agents/queries";
 import {
   readPendingStart,
   startedChannelFor,
 } from "@/lib/channels/pending-start";
+import type { BotChatMessage } from "@/lib/chat/types";
 
 export const Route = createFileRoute("/_authed/_app/start/$startId")({
   component: RouteComponent,
 });
 
 /**
- * The conversation a message from home is starting, before it exists.
+ * The conversation a message from Home is starting, before the channel exists.
  *
- * Drawn with the conversation screen's own parts, not a copy of them: its header, and the same
- * `ConversationView` the real one renders, holding the message as its first turn, busy, so the
- * "Thinking" line, the notification offer and the composer are the real ones in the real places,
- * with the Bot's intro above the message (or its footprint, while a Bot is still being picked). A
- * hand-drawn copy put the message 48px higher than the conversation lands it, without the intro
- * above it or the scrollbar's gutter beside it, so the message jumped down and sideways the moment
- * the conversation replaced it. Everything here is read-only: the composer is disabled
- * because there is no channel yet for anything typed to go to.
+ * Rendered with the unified `PendingChatShell` (`MessageList` + `Composer`) so the Bot intro,
+ * seed message, working strip, and composer share the exact same geometry as `ChannelChat`.
  */
 function RouteComponent() {
   const { startId } = Route.useParams();
-  // Read once: the start forgets itself when it is done, a beat before this screen is replaced, and
-  // that must not redirect home in between. The message is made once too, so it keeps its identity.
   const [pending] = useState(() => readPendingStart(startId));
   const [seed] = useState(() =>
-    pending ? seedMessage(pending.text, `pending-${startId}`) : null,
+    pending ? createSeedChatMessage(pending.text, `pending-${startId}`) : null,
   );
-  /*
-   * The Bot an `@` named, from the roster the home page already loaded, so its name, avatar and
-   * intro are on the first frame rather than after a request. A Bot the roster hides (reached by
-   * name, not listed) is fetched on its own.
-   */
+
   const agentId = pending?.agentId ?? null;
   const roster = useQuery(agentListQueryOptions());
   const listed = agentId
@@ -58,20 +48,12 @@ function RouteComponent() {
     enabled: Boolean(agentId) && roster.data !== undefined && !listed,
   });
   const bot = listed ?? fetched.data;
-  /*
-   * The message goes in one commit after the intro, not with it. The conversation that replaces
-   * this lands its first message the same way: its seed is swapped for the thread's own copy, a new
-   * row, which the scroller takes for a message just sent. Arriving the same way here, it is placed
-   * by the same rule: under the whole intro while the conversation fits in the view (see
-   * `holdTheRoom` in `ui/message-scroller.tsx`), so nothing moves when the conversation replaces
-   * this. A layout effect, so both commits land before the first paint.
-   */
-  const [shown, setShown] = useState<readonly Message[]>([]);
+
+  const [shown, setShown] = useState<readonly BotChatMessage[]>([]);
   useLayoutEffect(() => {
     if (seed) setShown([seed]);
   }, [seed]);
 
-  // Back to a placeholder whose conversation now exists: that conversation is what they came for.
   const [started] = useState(() => startedChannelFor(startId));
   if (started)
     return (
@@ -81,11 +63,10 @@ function RouteComponent() {
         to="/channel/$channelId"
       />
     );
-  // A reload, or a link: nothing is being started under this id, so there is nothing to show.
   if (!pending || !seed) return <Navigate replace to="/" />;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex min-h-0 flex-1 flex-col">
       <ConversationHeader>
         {agentId ? (
           <ChannelAvatar participantIds={[agentId]} size={32} />
@@ -96,12 +77,14 @@ function RouteComponent() {
           {agentId ? (bot?.name ?? "") : "Picking a Bot"}
         </ConversationTitle>
       </ConversationHeader>
-      <ConversationView
+      <PendingChatShell
+        avatarDesign={bot?.avatarDesign}
+        botId={bot?.id ?? agentId ?? undefined}
+        botName={bot?.name ?? "Bot"}
+        botSeed={bot?.avatarSeed ?? agentId ?? startId}
         busy
         disabled
         intro={
-          // The Bot's own intro when an `@` named it, and its footprint while one is being picked:
-          // the conversation that replaces this has an intro above the message either way.
           bot ? (
             <ConversationIntro agent={bot} />
           ) : (

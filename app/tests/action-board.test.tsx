@@ -473,16 +473,18 @@ describe("ActionBoardView", () => {
     const card = makeCard({ id: "c-live-err", ref: "ACT-032" });
 
     // 1. Live mode: aborted recognition must not auto-dispatch and must keep partial speech in draft
-    let lastRec: {
-      onresult?: (e: {
-        results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
-      }) => void;
-      onerror?: (e: { error: string }) => void;
-      onend?: () => void;
-      start: () => void;
-      stop: () => void;
-      abort: () => void;
-    } | null = null;
+    const recBox: {
+      current: {
+        onresult?: (e: {
+          results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }>;
+        }) => void;
+        onerror?: (e: { error: string }) => void;
+        onend?: () => void;
+        start: () => void;
+        stop: () => void;
+        abort: () => void;
+      } | null;
+    } = { current: null };
     class FakeRecognition {
       lang = "";
       continuous = false;
@@ -494,7 +496,7 @@ describe("ActionBoardView", () => {
       onerror?: (e: { error: string }) => void;
       onend?: () => void;
       constructor() {
-        lastRec = this;
+        recBox.current = this;
       }
       start() {}
       stop() {
@@ -527,10 +529,10 @@ describe("ActionBoardView", () => {
     });
 
     // Simulate partial speech followed by unsolicited recognizer abort/end (no Stop click)
-    lastRec?.onresult?.({
+    recBox.current?.onresult?.({
       results: [{ 0: { transcript: "Check tariff" }, isFinal: false }],
     });
-    lastRec?.onend?.();
+    recBox.current?.onend?.();
 
     await waitFor(() => {
       const input = liveView.getByLabelText(
@@ -900,10 +902,10 @@ describe("ActionBoardView", () => {
       ref: "ACT-053",
       kind: "merge",
       status: "done",
+      resolvedAt: NOW,
       resolution: {
         outcome: "approved",
         verb: "Merged",
-        resolvedAt: NOW,
       },
       rows: [],
     });
@@ -1306,7 +1308,10 @@ describe("ActionBoardView", () => {
       expect(resolved).toEqual([
         {
           id: "c-q-bga",
-          input: { outcome: "approved", note: "STRIPE_LIVE_KEY" },
+          input: {
+            outcome: "approved",
+            answers: { "q-env": "STRIPE_LIVE_KEY" },
+          },
         },
       ]);
       expect(steers).toEqual([]);

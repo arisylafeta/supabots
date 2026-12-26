@@ -16,6 +16,11 @@ export {
   type DecisionCardBodyProps,
 } from "./decision-card-body";
 export {
+  GenericActionCard,
+  type GenericActionCardProps,
+  isSafeActionCardUrl,
+} from "./generic-action-card";
+export {
   MediaCardBody,
   type MediaCardBodyProps,
 } from "./media-card-body";

@@ -25,7 +25,7 @@ import type {
   GrantedPlugins,
   SkillActor,
   SkillRecord,
-} from "../../server/src/plugins/plugin-store/model";
+} from "../../server/src/plugins/repos/types";
 import { createPluginRoutes } from "../../server/src/plugins/routes";
 import { settleReactWork } from "./settle-react-work";
 

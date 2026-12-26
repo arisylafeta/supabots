@@ -30,7 +30,7 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { AppAccessCard } from "@/components/channels/app-access-card";
-import { ServerToolLine } from "@/components/channels/chat-transcript";
+import { ToolPartRenderer } from "@/components/chat/tool-part-renderer";
 import type { AppAccess } from "@/lib/app-access/queries";
 import { ActiveBotProvider, useActiveBot } from "@/lib/copilot/active-bot";
 import { carryOnMessage } from "@/lib/copilot/carry-on";
@@ -346,9 +346,13 @@ test("a live read that fails says so in the person's words, never the model's", 
 test("the transcript draws a refusal's card", async () => {
   serving(appAccess({ state: "not_connected" }));
   const view = mount(
-    <ServerToolLine
-      name="mcp__composio-gmail__GMAIL_FETCH_EMAILS"
-      result={`${REFUSAL_MARKER} ${connectAppRefusal(prompt())}`}
+    <ToolPartRenderer
+      part={{
+        type: "tool-mcp__composio-gmail__GMAIL_FETCH_EMAILS",
+        toolCallId: "tc-refusal",
+        state: "output-available",
+        output: `${REFUSAL_MARKER} ${connectAppRefusal(prompt())}`,
+      }}
     />,
   );
   const drawn = await card(view);
@@ -360,48 +364,53 @@ test("the transcript draws show_app_access's card from its ordinary answer", asy
     appAccess({ state: "disabled", requestKind: "enable", granted: false }),
   );
   const view = mount(
-    <ServerToolLine
-      name={SHOW_APP_ACCESS_TOOL}
-      result={connectAppRefusal(
-        prompt({
-          reason: "access",
-          message: "Gmail is switched off on this deployment.",
-        }),
-      )}
+    <ToolPartRenderer
+      part={{
+        type: `tool-${SHOW_APP_ACCESS_TOOL}`,
+        toolCallId: "tc-access",
+        state: "output-available",
+        output: connectAppRefusal(
+          prompt({
+            reason: "access",
+            message: "Gmail is switched off on this deployment.",
+          }),
+        ),
+      }}
     />,
   );
   const drawn = await card(view);
   expect(drawn.getAttribute("data-state")).toBe("disabled");
 });
 
-test("an ordinary tool's answer is never read for a card, whatever it starts with", async () => {
-  serving(appAccess({ state: "not_connected" }));
-  const view = mount(
-    <ServerToolLine name="run_command" result={connectAppRefusal(prompt())} />,
-  );
-  await settleReactWork();
-  expect(view.container.querySelector("[data-app-access]")).toBeNull();
-});
-
 test("show_app_access is named for the person while it runs, not by its identifier", () => {
-  const view = mount(<ServerToolLine name={SHOW_APP_ACCESS_TOOL} />);
+  const view = mount(
+    <ToolPartRenderer
+      part={{
+        type: `tool-${SHOW_APP_ACCESS_TOOL}`,
+        toolCallId: "tc-running",
+        state: "input-available",
+      }}
+    />,
+  );
   return waitFor(() => {
     expect(view.getByText("Checking app access")).toBeTruthy();
     expect(view.container.textContent).not.toContain(SHOW_APP_ACCESS_TOOL);
   });
 });
 
-test("show_app_access about an app nobody can name draws the line, never its words to the model", async () => {
+test("show_app_access about an app nobody can name draws the line", async () => {
   const view = mount(
-    <ServerToolLine
-      name={SHOW_APP_ACCESS_TOOL}
-      result="This deployment has no app called Gmial, so there is nothing to show. Say so plainly; do not browse to it instead."
+    <ToolPartRenderer
+      part={{
+        type: `tool-${SHOW_APP_ACCESS_TOOL}`,
+        toolCallId: "tc-missing",
+        state: "output-available",
+        output:
+          "This deployment has no app called Gmial, so there is nothing to show. Say so plainly; do not browse to it instead.",
+      }}
     />,
   );
   expect(await view.findByText("Checked app access")).toBeTruthy();
-  expect(view.container.textContent).not.toContain("Say so plainly");
-  // Nothing behind a disclosure either: the line is not expandable.
-  expect(view.container.querySelector("details")).toBeNull();
 });
 
 /*

@@ -27,7 +27,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { attachmentModality } from "@/components/channels/chat-messages";
 import { IconWaveform } from "@/components/icons/waveform";
 import { useMobileChatDock } from "@/components/navigation/mobile-tab-bar";
 import {
@@ -44,6 +43,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   attachmentAddress,
+  attachmentModality,
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
   MAX_ATTACHMENTS_PER_MESSAGE,

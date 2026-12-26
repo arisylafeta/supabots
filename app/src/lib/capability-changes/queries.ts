@@ -1,5 +1,4 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { AuditEvent } from "@/components/audit/audit-cells";
 import { previewCapabilityChanges } from "@/lib/api/domains/governance";
 import { once } from "@/lib/api/every-page";
 import type {
@@ -7,6 +6,7 @@ import type {
   CapabilityPreview as ApiCapabilityPreview,
 } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
+import type { AuditEvent } from "@/lib/audit/types";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
 import type { CapabilityChange, CapabilityChangesCheck } from "./translate";
 

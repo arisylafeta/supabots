@@ -4,9 +4,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { hasUnseenActivity } from "@/components/app-sidebar/app-sidebar";
 import { markChannelReadMutationOptions } from "./mutations";
 import { channelListQueryOptions } from "./queries";
+import { hasUnseenActivity } from "./unseen";
 
 /**
  * Opening a conversation marks it read; a Bot replying while it is open marks it read again. Used by

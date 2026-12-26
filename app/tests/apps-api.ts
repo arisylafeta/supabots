@@ -188,7 +188,7 @@ export function appBody(server: TodayServer): App {
           : null,
     address: source === "directory" ? null : (server.url ?? null),
     logo: server.logo ?? null,
-    vendor: source === "directory" ? null : (server.vendor ?? ""),
+    vendor: source === "directory" ? "" : (server.vendor ?? ""),
     summary: server.summary ?? "",
     docsUrl: server.docsUrl ?? "",
     connectsWith:

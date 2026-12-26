@@ -400,10 +400,20 @@ export function MobileTabBar() {
   const morphTransition = reduceMotion ? INSTANT : DOCK_MORPH_SPRING;
 
   const handleArtifactPaneClick = (composerMorph: boolean) => {
-    if (ARTIFACT_PANE_ROUTES.test(pathname)) {
+    if (pathname === "/board" || pathname.startsWith("/board/")) {
       void navigate({
-        to: ".",
-        search: ((prev: Record<string, unknown>) => {
+        to: "/board",
+        search: (prev) => {
+          const isOpen = prev.pane === "artifacts" || Boolean(prev.artifact);
+          return isOpen
+            ? { ...prev, pane: undefined, artifact: undefined }
+            : { ...prev, pane: "artifacts" };
+        },
+      });
+    } else if (pathname === "/bot" || pathname.startsWith("/bot/")) {
+      void navigate({
+        to: "/bot",
+        search: (prev) => {
           const isOpen =
             prev.pane === "artifacts" ||
             Boolean(prev.artifact) ||
@@ -416,8 +426,30 @@ export function MobileTabBar() {
                 watch: undefined,
               }
             : { ...prev, pane: "artifacts" };
-        }) as never,
+        },
       });
+    } else if (ARTIFACT_PANE_ROUTES.test(pathname)) {
+      const channelId = pathname.slice("/channel/".length).split("/")[0];
+      if (channelId && channelId !== "new") {
+        void navigate({
+          to: "/channel/$channelId",
+          params: { channelId },
+          search: (prev) => {
+            const isOpen =
+              prev.pane === "artifacts" ||
+              Boolean(prev.artifact) ||
+              Boolean(prev.watch);
+            return isOpen
+              ? {
+                  ...prev,
+                  pane: undefined,
+                  artifact: undefined,
+                  watch: undefined,
+                }
+              : { ...prev, pane: "artifacts" };
+          },
+        });
+      }
     } else {
       void navigate({
         to: "/board",

@@ -27,7 +27,6 @@ import { Route as AuthedAppReachabilityRouteImport } from './routes/_authed/_app
 import { Route as AuthedAppResponsibilitiesRouteImport } from './routes/_authed/_app/responsibilities'
 import { Route as AuthedAppRoutinesRouteImport } from './routes/_authed/_app/routines'
 import { Route as AuthedAppSkillsRouteImport } from './routes/_authed/_app/skills'
-import { Route as AuthedAppTeamBotsRouteImport } from './routes/_authed/_app/team-bots'
 import { Route as AuthedAppVoiceChatsRouteImport } from './routes/_authed/_app/voice-chats'
 import { Route as AuthedAdminIndexRouteImport } from './routes/_authed/admin/index'
 import { Route as AuthedAdminSplatRouteImport } from './routes/_authed/admin/$'
@@ -186,11 +185,6 @@ const AuthedAppRoutinesRoute = AuthedAppRoutinesRouteImport.update({
 const AuthedAppSkillsRoute = AuthedAppSkillsRouteImport.update({
   id: '/skills',
   path: '/skills',
-  getParentRoute: () => AuthedAppRoute,
-} as any)
-const AuthedAppTeamBotsRoute = AuthedAppTeamBotsRouteImport.update({
-  id: '/team-bots',
-  path: '/team-bots',
   getParentRoute: () => AuthedAppRoute,
 } as any)
 const AuthedAppVoiceChatsRoute = AuthedAppVoiceChatsRouteImport.update({
@@ -595,7 +589,6 @@ export interface FileRoutesByFullPath {
   '/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/routines': typeof AuthedAppRoutinesRoute
   '/skills': typeof AuthedAppSkillsRoute
-  '/team-bots': typeof AuthedAppTeamBotsRoute
   '/voice-chats': typeof AuthedAppVoiceChatsRoute
   '/admin/$': typeof AuthedAdminSplatRoute
   '/settings/activity': typeof AuthedSettingsActivityRoute
@@ -682,7 +675,6 @@ export interface FileRoutesByTo {
   '/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/routines': typeof AuthedAppRoutinesRoute
   '/skills': typeof AuthedAppSkillsRoute
-  '/team-bots': typeof AuthedAppTeamBotsRoute
   '/voice-chats': typeof AuthedAppVoiceChatsRoute
   '/admin/$': typeof AuthedAdminSplatRoute
   '/settings/activity': typeof AuthedSettingsActivityRoute
@@ -772,7 +764,6 @@ export interface FileRoutesById {
   '/_authed/_app/responsibilities': typeof AuthedAppResponsibilitiesRoute
   '/_authed/_app/routines': typeof AuthedAppRoutinesRoute
   '/_authed/_app/skills': typeof AuthedAppSkillsRoute
-  '/_authed/_app/team-bots': typeof AuthedAppTeamBotsRoute
   '/_authed/_app/voice-chats': typeof AuthedAppVoiceChatsRoute
   '/_authed/admin/$': typeof AuthedAdminSplatRoute
   '/_authed/settings/activity': typeof AuthedSettingsActivityRoute
@@ -863,7 +854,6 @@ export interface FileRouteTypes {
     | '/responsibilities'
     | '/routines'
     | '/skills'
-    | '/team-bots'
     | '/voice-chats'
     | '/admin/$'
     | '/settings/activity'
@@ -950,7 +940,6 @@ export interface FileRouteTypes {
     | '/responsibilities'
     | '/routines'
     | '/skills'
-    | '/team-bots'
     | '/voice-chats'
     | '/admin/$'
     | '/settings/activity'
@@ -1039,7 +1028,6 @@ export interface FileRouteTypes {
     | '/_authed/_app/responsibilities'
     | '/_authed/_app/routines'
     | '/_authed/_app/skills'
-    | '/_authed/_app/team-bots'
     | '/_authed/_app/voice-chats'
     | '/_authed/admin/$'
     | '/_authed/settings/activity'
@@ -1245,13 +1233,6 @@ declare module '@tanstack/react-router' {
       path: '/skills'
       fullPath: '/skills'
       preLoaderRoute: typeof AuthedAppSkillsRouteImport
-      parentRoute: typeof AuthedAppRoute
-    }
-    '/_authed/_app/team-bots': {
-      id: '/_authed/_app/team-bots'
-      path: '/team-bots'
-      fullPath: '/team-bots'
-      preLoaderRoute: typeof AuthedAppTeamBotsRouteImport
       parentRoute: typeof AuthedAppRoute
     }
     '/_authed/_app/voice-chats': {
@@ -1821,7 +1802,6 @@ interface AuthedAppRouteChildren {
   AuthedAppResponsibilitiesRoute: typeof AuthedAppResponsibilitiesRoute
   AuthedAppRoutinesRoute: typeof AuthedAppRoutinesRoute
   AuthedAppSkillsRoute: typeof AuthedAppSkillsRoute
-  AuthedAppTeamBotsRoute: typeof AuthedAppTeamBotsRoute
   AuthedAppVoiceChatsRoute: typeof AuthedAppVoiceChatsRoute
   AuthedAppIndexRoute: typeof AuthedAppIndexRoute
   AuthedAppCapabilitiesMemoryRoute: typeof AuthedAppCapabilitiesMemoryRoute
@@ -1873,7 +1853,6 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppResponsibilitiesRoute: AuthedAppResponsibilitiesRoute,
   AuthedAppRoutinesRoute: AuthedAppRoutinesRoute,
   AuthedAppSkillsRoute: AuthedAppSkillsRoute,
-  AuthedAppTeamBotsRoute: AuthedAppTeamBotsRoute,
   AuthedAppVoiceChatsRoute: AuthedAppVoiceChatsRoute,
   AuthedAppIndexRoute: AuthedAppIndexRoute,
   AuthedAppCapabilitiesMemoryRoute: AuthedAppCapabilitiesMemoryRoute,

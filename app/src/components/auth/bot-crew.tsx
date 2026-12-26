@@ -170,6 +170,7 @@ const STATUSES: AgentStatus[] = ["idle", "working", "thinking", "speaking"];
 const STATUS_WORD: Record<AgentStatus, string> = {
   idle: "Ready",
   working: "Working",
+  dancing: "Working",
   thinking: "Thinking",
   speaking: "Speaking",
   error: "Stuck",
@@ -186,6 +187,7 @@ const PERKED_CYCLE: Block[] = [makeBlock("wink"), makeBlock("idle")];
 const CREW_CYCLES: Record<AgentStatus, Block[]> = {
   idle: [makeBlock("idle"), makeBlock("wink"), makeBlock("idle")],
   working: [makeBlock("wide"), makeBlock("notify"), makeBlock("wink")],
+  dancing: [makeBlock("wide"), makeBlock("wink"), makeBlock("idle")],
   thinking: [makeBlock("wide"), makeBlock("idle")],
   speaking: [makeBlock("wink"), makeBlock("wide"), makeBlock("idle")],
   error: [makeBlock("alert")],

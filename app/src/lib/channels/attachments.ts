@@ -33,9 +33,26 @@ export {
   shouldClaimPaste,
 } from "@openbot/shared/attachments";
 
-import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
+import {
+  classifyAttachment,
+  attachmentUrl as storedAttachmentUrl,
+} from "@openbot/shared/attachments";
 import { getGetAttachmentUrl } from "@/lib/api/domains/conversations";
 import { organizationId } from "@/lib/api/request";
+
+/**
+ * Whether an attachment draws as an inline image or as a file card, preferring the server-sniffed
+ * MIME type when present and falling back to the declared attachment type otherwise.
+ */
+export function attachmentModality(
+  declaredType: string,
+  mimeType?: string,
+): "image" | "document" {
+  if (mimeType === undefined) {
+    return declaredType === "image" ? "image" : "document";
+  }
+  return classifyAttachment(mimeType) === "image" ? "image" : "document";
+}
 
 /**
  * Where the browser reads an attachment's bytes from: the API's address for it.

@@ -4,8 +4,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { uploadHeldFiles } from "@/components/channels/composer/attachments";
-import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import type { Attachment } from "@/lib/chat/attachment-types";
 import {
   createGroupMutationOptions,
@@ -14,6 +12,8 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModel } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
+import { uploadHeldFiles } from "./composer-attachments";
+import { stashFirstMessage } from "./first-message";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,

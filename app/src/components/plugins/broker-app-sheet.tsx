@@ -10,7 +10,7 @@ import {
   BreadthNote,
   CoverageNote,
   KeyNeededNote,
-} from "@/components/plugins/broker-directory";
+} from "@/components/plugins/broker-directory-notes";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,

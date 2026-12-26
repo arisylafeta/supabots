@@ -488,7 +488,11 @@ export function MessageList({
             {showIntro && intro ? <div className="pt-8">{intro}</div> : null}
 
             {loading && messages.length === 0 ? (
-              <div className="flex flex-col gap-4 py-8">
+              <div
+                aria-label="Loading conversation"
+                className="flex flex-col gap-4 py-8"
+                role="status"
+              >
                 <div className="liquid-shimmer-text h-4 w-40 rounded-full bg-muted/60" />
                 <div className="liquid-shimmer-text h-4 w-72 rounded-full bg-muted/40" />
               </div>

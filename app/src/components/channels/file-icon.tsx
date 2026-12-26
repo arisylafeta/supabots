@@ -1,4 +1,8 @@
 import {
+  type AcceptedFileType,
+  mediaTypeOf,
+} from "@openbot/shared/attachments";
+import {
   IconFile,
   IconFileText,
   IconFileTypeCsv,
@@ -11,10 +15,6 @@ import {
   IconPhoto,
   type TablerIcon,
 } from "@tabler/icons-react";
-import {
-  type AcceptedFileType,
-  mediaTypeOf,
-} from "@openbot/shared/attachments";
 
 /**
  * The icon for each kind of file OpenBot takes, keyed by the one list of them

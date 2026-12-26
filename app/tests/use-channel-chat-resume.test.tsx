@@ -497,12 +497,14 @@ describe("useChannelChat mobile background stream resume", () => {
 
   it("preserves unsent u2 when an older waiting_input run exists, skips foreground_sync on non-transient error, and ignores wake bursts while fetching", async () => {
     let fetchCount = 0;
-    let resolveSlowFetch:
-      | ((val: {
-          messages: never[];
-          activeRun: { id: string; status: "running" };
-        }) => void)
-      | null = null;
+    const slowFetchBox: {
+      resolve:
+        | ((val: {
+            messages: never[];
+            activeRun: { id: string; status: "running" };
+          }) => void)
+        | null;
+    } = { resolve: null };
     const fetchSpy = spyOn(transport, "fetchChatMessages").mockImplementation(
       async (tid) => {
         fetchCount++;
@@ -524,7 +526,7 @@ describe("useChannelChat mobile background stream resume", () => {
         }
         if (tid === "t-burst" && fetchCount === 5) {
           return new Promise((resolve) => {
-            resolveSlowFetch = resolve;
+            slowFetchBox.resolve = resolve;
           });
         }
         return { messages: [], activeRun: null };
@@ -601,7 +603,7 @@ describe("useChannelChat mobile background stream resume", () => {
       // Still only 1 in-flight recovery fetch (fetchCount remains 5)
       expect(fetchCount).toBe(5);
 
-      resolveSlowFetch?.({
+      slowFetchBox.resolve?.({
         messages: [],
         activeRun: { id: "r-burst", status: "running" },
       });

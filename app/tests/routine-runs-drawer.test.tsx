@@ -55,7 +55,6 @@ function makeRoutine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     nextRunAt: "2999-01-01T09:00:00.000Z",
     lastRun: null,
     createdAt: "2026-10-01T09:00:00.000Z",
-    updatedAt: "2026-10-01T09:00:00.000Z",
     goalId: null,
     ...overrides,
   };
@@ -184,11 +183,13 @@ test("renders empty state when a routine has no runs yet", async () => {
 
 test("renders loading state while routine runs are pending", async () => {
   const routine = makeRoutine({ id: "routine-loading" });
-  let resolveFetch: ((response: Response) => void) | null = null;
+  const fetchBox: { resolve: ((response: Response) => void) | null } = {
+    resolve: null,
+  };
   globalThis.fetch = ((input: RequestInfo | URL) => {
     if (pathOf(input) === routineRunsPath(routine.id)) {
       return new Promise<Response>((resolve) => {
-        resolveFetch = resolve;
+        fetchBox.resolve = resolve;
       });
     }
     return Promise.resolve(new NativeResponse("Not found", { status: 404 }));
@@ -203,7 +204,7 @@ test("renders loading state while routine runs are pending", async () => {
     expect(status).not.toBeNull();
   });
 
-  resolveFetch?.(NativeResponse.json({ runs: [], nextCursor: null }));
+  fetchBox.resolve?.(NativeResponse.json({ runs: [], nextCursor: null }));
 });
 
 test("renders goal runs with duration and collapsible output", async () => {

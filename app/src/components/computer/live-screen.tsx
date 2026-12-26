@@ -82,11 +82,10 @@ function isPasteShortcut(event: KeyboardEvent): boolean {
  * person's clicks.
  */
 function jpegBytes(base64: string): Uint8Array<ArrayBuffer> {
-  const native = (
-    Uint8Array as unknown as {
-      fromBase64?: (data: string) => Uint8Array<ArrayBuffer>;
-    }
-  ).fromBase64;
+  const ctor: Uint8ArrayConstructor & {
+    fromBase64?: (data: string) => Uint8Array<ArrayBuffer>;
+  } = Uint8Array;
+  const native = ctor.fromBase64;
   if (native) return native(base64);
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

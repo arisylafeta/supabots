@@ -1,17 +1,11 @@
+import { connectorName, readToolName } from "@openbot/shared/tool-name";
 import { useSyncExternalStore } from "react";
-import type { VisibleChatItem } from "@/components/channels/chat-messages";
-import { stepDetailsIn } from "@/components/channels/tool-activity";
-import { asText } from "@/lib/plugins/tool-result";
+import type { BotChatMessage } from "@/lib/chat/types";
+import { asText, REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 
-/*
- * What a task used and what it made, read from its own thread: the web pages it read, the apps it
- * looked in, and the changes it made in them, as its Details pane lists them (dots' Sources and
- * Outputs). Nothing new is asked of the server: every step is already in the thread, with the
- * line the server put on each app call's answer saying whether the app changed anything ("Ran: read
- * only, nothing was changed." or "Ran: the app made this change.").
- *
- * The transcript works this out as it draws the thread, and hands it to the pane beside it through
- * a small store, so the pane never reads the conversation a second time.
+/**
+ * What a task used and what it made, read from its unified `BotChatMessage[]` thread:
+ * the web pages it read, the apps it looked in, and the changes it made in them.
  */
 
 /** A page the task read. */
@@ -36,12 +30,10 @@ export const NO_THREAD_WORK: ThreadWork = {
   usedComputer: false,
 };
 
-/** The first web address in an app's answer: where the thing it made can be opened. */
 function firstLink(text: string): string | undefined {
   return text.match(/https?:\/\/[^\s"'<>)\]]+/)?.[0]?.replace(/[.,;]+$/, "");
 }
 
-/** Whether an app's answer says it changed something. Its server says so on the first line. */
 function changedSomething(text: string): boolean {
   return (
     /^(?:Partly ran|Already done):/.test(text) ||
@@ -49,51 +41,170 @@ function changedSomething(text: string): boolean {
   );
 }
 
-/** The sources and outputs in a thread's items, each once, in the order the task met them. */
-export function threadWorkOf(items: readonly VisibleChatItem[]): ThreadWork {
-  const details = stepDetailsIn(new Map());
+function asObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    const parsed: unknown = JSON.parse(text.slice(start, end + 1));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function outputToText(output: unknown): string {
+  if (typeof output === "string") return asText(output);
+  if (output == null) return "";
+  try {
+    return asText(JSON.stringify(output));
+  } catch {
+    return String(output);
+  }
+}
+
+function extractSearchResults(
+  output: unknown,
+): Array<{ url: string; title?: string }> {
+  const obj =
+    typeof output === "string"
+      ? parseJsonObject(asText(output))
+      : (() => {
+          const record = asObject(output);
+          if (Array.isArray(record.results)) return record;
+          return parseJsonObject(outputToText(output));
+        })();
+  const results = obj?.results;
+  if (!Array.isArray(results)) return [];
+  const found: Array<{ url: string; title?: string }> = [];
+  for (const item of results) {
+    const entry = asObject(item);
+    if (typeof entry.url === "string" && /^https?:\/\//.test(entry.url)) {
+      found.push({
+        url: entry.url,
+        ...(typeof entry.title === "string" && entry.title.trim()
+          ? { title: entry.title.trim() }
+          : {}),
+      });
+    }
+  }
+  return found;
+}
+
+function toolNameOfPart(part: { type: string; toolName?: unknown }): string {
+  if (part.type === "dynamic-tool" && typeof part.toolName === "string") {
+    return part.toolName;
+  }
+  return part.type.startsWith("tool-")
+    ? part.type.slice("tool-".length)
+    : part.type;
+}
+
+/** The sources and outputs in a thread's messages, each once, in the order the task met them. */
+export function threadWorkOf(messages: readonly BotChatMessage[]): ThreadWork {
   const sources: Source[] = [];
   const outputs: Output[] = [];
   const pages = new Set<string>();
   const apps = new Set<string>();
   const made = new Set<string>();
   let usedComputer = false;
-  const page = (href: string | undefined, title?: string) => {
+
+  const addPage = (href: string | undefined, title?: string) => {
     if (!href || !/^https?:\/\//.test(href) || pages.has(href)) return;
     pages.add(href);
     sources.push({ kind: "page", href, ...(title ? { title } : {}) });
   };
-  for (const item of items) {
-    if (item.kind !== "tool" || item.result === undefined) continue;
-    const step = details(item);
-    if (step.failed || step.refused || step.pending) continue;
-    if (step.kind === "browser") {
-      usedComputer = true;
-      page(step.href, step.detail);
-      continue;
-    }
-    if (step.kind === "search" || step.kind === "fetch") {
-      for (const found of step.sources ?? []) page(found.url, found.title);
-      if (!step.sources?.length) page(step.href);
-      continue;
-    }
-    if (step.kind !== "connector" || !step.connector) continue;
-    const answer = asText(item.result);
-    if (changedSomething(answer)) {
-      const href = firstLink(answer);
-      const key = href ?? `${step.connector}\n${step.label}\n${step.detail}`;
-      if (made.has(key)) continue;
-      made.add(key);
-      outputs.push({
-        label: step.detail ? `${step.label} ${step.detail}` : step.label,
-        app: step.connector,
-        ...(href ? { href } : {}),
-      });
-    } else if (!apps.has(step.connector)) {
-      apps.add(step.connector);
-      sources.push({ kind: "app", app: step.connector });
+
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    for (const part of message.parts) {
+      if (
+        !(part.type.startsWith("tool-") || part.type === "dynamic-tool") ||
+        !("state" in part) ||
+        part.state !== "output-available"
+      ) {
+        continue;
+      }
+
+      const name = toolNameOfPart(part);
+      const input = asObject("input" in part ? part.input : undefined);
+      const rawOutput = "output" in part ? part.output : undefined;
+      const answer = outputToText(rawOutput);
+      if (
+        answer.startsWith(REFUSAL_MARKER) ||
+        answer.startsWith("[not shown]")
+      ) {
+        continue;
+      }
+
+      const lower = name.toLowerCase();
+      if (
+        lower.startsWith("computer_browser_") ||
+        lower.startsWith("browser_")
+      ) {
+        usedComputer = true;
+        const url =
+          typeof input.url === "string" ? input.url : firstLink(answer);
+        const title = typeof input.title === "string" ? input.title : undefined;
+        addPage(url, title);
+        continue;
+      }
+
+      if (
+        lower.includes("web_search") ||
+        lower.includes("web_fetch") ||
+        lower.includes("fetch_url") ||
+        lower.startsWith("mcp__parallel__")
+      ) {
+        const results = extractSearchResults(rawOutput);
+        for (const found of results) {
+          addPage(found.url, found.title);
+        }
+        if (results.length === 0) {
+          const url =
+            typeof input.url === "string" ? input.url : firstLink(answer);
+          addPage(url);
+        }
+        continue;
+      }
+
+      const mcpParts = name.split("__");
+      const rawServer =
+        mcpParts.length >= 3 && mcpParts[0] === "mcp" ? mcpParts[1] : undefined;
+      if (!rawServer) continue;
+      const connector = connectorName(rawServer);
+      if (!connector) continue;
+
+      if (changedSomething(answer)) {
+        const href = firstLink(answer);
+        const label = readToolName(name, false).label || name;
+        const detail =
+          typeof input.title === "string" && input.title.trim()
+            ? input.title.trim()
+            : undefined;
+        const key = href ?? `${connector}\n${label}\n${detail ?? ""}`;
+        if (made.has(key)) continue;
+        made.add(key);
+        outputs.push({
+          label: detail ? `${label} ${detail}` : label,
+          app: connector,
+          ...(href ? { href } : {}),
+        });
+      } else if (!apps.has(connector)) {
+        apps.add(connector);
+        sources.push({ kind: "app", app: connector });
+      }
     }
   }
+
   return { sources, outputs, usedComputer };
 }
 

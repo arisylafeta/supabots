@@ -12,7 +12,6 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { PrimaryButton } from "@/components/liquid";
 import {
   DescribeRule,
   type WrittenRule,
@@ -30,6 +29,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { PrimaryButton } from "@/components/liquid";
 import { CodeChip, surface } from "@/components/manage/liquid-parts";
 import { Button } from "@/components/ui/button";
 import {

@@ -1,7 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import type { CommandOption } from "@/components/channels/composer";
+import type { CommandOption } from "@/lib/chat/command-option";
 import {
   agentPluginsQueryOptions,
   type GrantedPlugins,

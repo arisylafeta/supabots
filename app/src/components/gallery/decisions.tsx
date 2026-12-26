@@ -23,7 +23,7 @@ type Waiting<T> =
   | {
       status: "executing";
       args: T;
-      respond: (result: unknown) => Promise<void>;
+      respond?: (result: unknown) => Promise<void>;
       result: undefined;
     }
   | { status: "complete"; args: T; respond: undefined; result: string };

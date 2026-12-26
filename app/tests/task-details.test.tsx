@@ -4,12 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import type { VisibleChatItem } from "@/components/channels/chat-messages";
 import { TaskDetails } from "@/components/tasks/task-details";
 import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
+import type { BotChatMessage } from "@/lib/chat/types";
 import { REFUSAL_MARKER } from "@/lib/plugins/tool-result";
 import type { BotTask } from "@/lib/tasks/queries";
 import { settleReactWork } from "./settle-react-work";
@@ -20,8 +20,6 @@ import { settleReactWork } from "./settle-react-work";
  * app call's answer (read only, or the app made a change); the model from listTaskTurns. The server
  * is faked at the HTTP boundary only, in the API's shapes.
  */
-
-type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
 
 /** A connector's answer as the transcript carries it: the server's outcome line, then the envelope. */
 function connectorAnswer(outcome: string, body: string): string {
@@ -35,75 +33,78 @@ function call(
   name: string,
   args: Record<string, unknown>,
   result: string,
-): ToolItem {
+): BotChatMessage["parts"][number] {
   return {
-    kind: "tool",
-    id,
-    toolCall: {
-      id,
-      type: "function",
-      function: { name, arguments: JSON.stringify(args) },
-    },
-    result,
-  };
+    type: "dynamic-tool",
+    toolName: name,
+    toolCallId: id,
+    state: "output-available",
+    input: args,
+    output: result,
+  } as BotChatMessage["parts"][number];
 }
 
 const SHEET = "https://docs.google.com/spreadsheets/d/1AbCdEf/edit#gid=0";
 
 /** A task's thread: it searched the web, read the person's mail, and made a sheet. */
-const thread: VisibleChatItem[] = [
+const thread: BotChatMessage[] = [
   {
-    kind: "text",
     id: "brief",
     role: "user",
-    text: "Find tonight's doors time.",
+    parts: [{ type: "text", text: "Find tonight's doors time." }],
   },
-  call(
-    "search",
-    "mcp__parallel__web_search",
-    { objective: "Crocodile doors tonight", session_id: "s" },
-    connectorAnswer(
-      "Ran: read only, nothing was changed.",
-      JSON.stringify({
-        search_id: "search_1",
-        results: [
-          {
-            url: "https://www.ticketweb.com/event/armand-hammer",
-            title: "Armand Hammer at The Crocodile",
-            excerpts: ["Doors 7:00 PM"],
-          },
-        ],
-      }),
-    ),
-  ),
-  call(
-    "mail",
-    "mcp__gmail__search_messages",
-    { query: "Crocodile" },
-    connectorAnswer(
-      "Ran: read only, nothing was changed. 1 item came back.",
-      "Subject: Your tickets for tonight",
-    ),
-  ),
-  call(
-    "sheet",
-    "mcp__googlesheets__create_spreadsheet",
-    { title: "Tonight" },
-    connectorAnswer(
-      "Ran: the app made this change.",
-      `{"spreadsheetId":"1AbCdEf","spreadsheetUrl":"${SHEET}"}`,
-    ),
-  ),
-  // Refused: it did nothing, so it is neither a source nor an output.
-  call(
-    "refused",
-    "mcp__slack__send_message",
-    { text: "hi" },
-    JSON.stringify(
-      `${REFUSAL_MARKER} You haven't allowed this Bot to send in Slack.`,
-    ),
-  ),
-  { kind: "text", id: "answer", role: "assistant", text: "Doors at 7." },
+  {
+    id: "answer",
+    role: "assistant",
+    parts: [
+      call(
+        "search",
+        "mcp__parallel__web_search",
+        { objective: "Crocodile doors tonight", session_id: "s" },
+        connectorAnswer(
+          "Ran: read only, nothing was changed.",
+          JSON.stringify({
+            search_id: "search_1",
+            results: [
+              {
+                url: "https://www.ticketweb.com/event/armand-hammer",
+                title: "Armand Hammer at The Crocodile",
+                excerpts: ["Doors 7:00 PM"],
+              },
+            ],
+          }),
+        ),
+      ),
+      call(
+        "mail",
+        "mcp__gmail__search_messages",
+        { query: "Crocodile" },
+        connectorAnswer(
+          "Ran: read only, nothing was changed. 1 item came back.",
+          "Subject: Your tickets for tonight",
+        ),
+      ),
+      call(
+        "sheet",
+        "mcp__googlesheets__create_spreadsheet",
+        { title: "Tonight" },
+        connectorAnswer(
+          "Ran: the app made this change.",
+          `{"spreadsheetId":"1AbCdEf","spreadsheetUrl":"${SHEET}"}`,
+        ),
+      ),
+      // Refused: it did nothing, so it is neither a source nor an output.
+      call(
+        "refused",
+        "mcp__slack__send_message",
+        { text: "hi" },
+        JSON.stringify(
+          `${REFUSAL_MARKER} You haven't allowed this Bot to send in Slack.`,
+        ),
+      ),
+      { type: "text", text: "Doors at 7." },
+    ],
+  },
 ];
 
 const task: BotTask = {

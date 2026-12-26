@@ -23,7 +23,7 @@ import {
   DictationButton,
   DictationSurface,
 } from "@/components/channels/composer/dictation-controls";
-import { ConversationView } from "@/components/channels/conversation-view";
+import { PendingChatShell } from "@/components/chat/pending-chat-shell";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { PageShell } from "@/components/layout/page-shell";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -154,12 +154,12 @@ test("the composer's stop button carries its hook while a Bot is working", () =>
 
 test("a conversation's composer sits in the composer column", () => {
   const view = render(
-    <ConversationView channelId="c-1" messages={[]} onSubmit={() => {}} />,
+    <PendingChatShell channelId="c-1" messages={[]} onSubmit={() => {}} />,
   );
   const column = slot(view.container, "composer-column");
   expect(column.querySelector('form[data-slot="composer"]')).not.toBeNull();
   // The column holds the composer, not the transcript.
-  expect(column.querySelector('[data-slot="message-scroller"]')).toBeNull();
+  expect(column.querySelector('[data-slot="message-list-scroller"]')).toBeNull();
 });
 
 test("the detail pane, its header and its title carry their hooks", () => {

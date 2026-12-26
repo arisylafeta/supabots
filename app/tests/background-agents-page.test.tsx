@@ -939,15 +939,37 @@ describe("BackgroundAgentsView (/background-agents)", () => {
       schemaVersion: 1,
       id: "codex",
       name: "Codex CLI",
+      version: "1.0.0",
       description: "OpenAI local coding CLI",
+      maintainer: "first-party",
+      category: "coding",
       driver: "acp_stdio",
       locality: "local_host",
       mark: "openai",
       supportedAuthModes: ["consumer_oauth"],
-      capabilities: { streaming: true, gitWorktree: true },
+      tosPolicy: {
+        allowConsumerOAuthInTeam: false,
+        notice: "Consumer OAuth is for private single-user use only.",
+      },
+      configFields: [],
+      capabilities: {
+        streaming: true,
+        nativeMidTurnSteer: true,
+        sessionResume: true,
+        sessionFork: true,
+        gitWorktree: true,
+        interactivePermissions: true,
+        structuredDiffs: true,
+        mcpInjection: true,
+        httpPushHooks: false,
+        pushWebhooks: false,
+        costTelemetry: "tokens_only",
+        resumableWatchCursor: false,
+      },
       local: {
         detect: {
           binaries: ["codex"],
+          versionArgs: ["--version"],
           installHints: {
             npm: "npm install -g @openai/codex",
           },
@@ -955,6 +977,7 @@ describe("BackgroundAgentsView (/background-agents)", () => {
         spawn: {
           command: "codex",
           args: ["acp"],
+          envAllowlist: ["PATH", "HOME"],
         },
         worktree: {
           supported: true,

@@ -45,7 +45,12 @@ import {
   PieChartCard,
   ProgressChartCard,
 } from "@/components/gallery/charts";
-import { ApprovalCard, ChoiceCard } from "@/components/gallery/decisions";
+import {
+  ApprovalCard,
+  ApprovalCardProps,
+  ChoiceCard,
+  ChoiceCardProps,
+} from "@/components/gallery/decisions";
 import { FormCard } from "@/components/gallery/form";
 import { GalleryFrame } from "@/components/gallery/frame";
 import { QuoteCard } from "@/components/gallery/quote";
@@ -53,57 +58,23 @@ import { RefusedCard } from "@/components/gallery/refused";
 import { DataTable } from "@/components/gallery/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type {
-  SubmitToolOutputPayload,
-  SubmitToolOutputResult,
-} from "@/lib/chat/types";
 import { showComputerView } from "@/lib/computers/panel-view";
 import { sentFileOf } from "@/lib/computers/sent-file";
 import { cutOffStep, flaggedFailure } from "@/lib/plugins/tool-result";
 import { AppConnectPauseCard } from "./app-connect-pause-card";
+import { CreateBotToolCard } from "./create-bot-tool-card";
 import { GeneratedImageCard } from "./generated-image-card";
 import { SandboxedHtmlFrame } from "./sandboxed-html-frame";
+import type {
+  ToolBotInfo,
+  ToolPartLike,
+  ToolPartRendererProps,
+} from "./tool-part-types";
 import { VaultSecretCard } from "./vault-secret-card";
 
+export type { ToolBotInfo, ToolPartLike, ToolPartRendererProps };
+
 const NOT_SHOWN_PREFIX = "[not shown]";
-
-export type ToolPartLike = {
-  type: string;
-  toolName?: string;
-  toolCallId: string;
-  state:
-    | "input-streaming"
-    | "input-available"
-    | "output-available"
-    | "output-error"
-    | "output-denied";
-  input?: unknown;
-  output?: unknown;
-  errorText?: string;
-};
-
-export type ToolBotInfo = {
-  id: string;
-  name: string;
-  avatarSeed: string;
-  href?: string;
-};
-
-export type ToolPartRendererProps = {
-  part: ToolPartLike;
-  agentId?: string;
-  runId?: string | null;
-  computerId?: string;
-  /** True only when this part is still the latest item in the thread. */
-  isLatest?: boolean;
-  /** Optional lookup so `message_bot` rows can show the target Bot's avatar, name, and link. */
-  botOf?: (botIdOrName: string) => ToolBotInfo | undefined;
-  onSubmitToolOutput?: (
-    payload: SubmitToolOutputPayload,
-  ) => Promise<SubmitToolOutputResult>;
-  /** Opens or focuses a workspace artifact tab in the Artifact Pane. */
-  onOpenArtifact?: (artifactId: string) => void;
-};
 
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -251,6 +222,7 @@ const GALLERY_TOOLS = new Set([
 const INLINE_TOOLS = new Set([
   "generateSandboxedUi",
   "generate_image",
+  "create_bot",
   "computer_send_file",
   "message_bot",
   "artifact_create",
@@ -403,6 +375,66 @@ function DecisionToolCard({
     { status: "executing" }
   >["args"];
 
+  const parseApprovalExecArgs = (
+    raw: Record<string, unknown>,
+  ): ApprovalExecArgs => {
+    const parsed = ApprovalCardProps.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const rawDetails = Array.isArray(raw.details)
+      ? raw.details
+          .map((item) => {
+            const entry = asObject(item);
+            return {
+              label: asString(entry.label),
+              value: asString(entry.value),
+            };
+          })
+          .filter((entry) => entry.label || entry.value)
+      : undefined;
+    return {
+      title: asString(raw.title) || "Approval requested",
+      summary: asString(raw.summary),
+      ...(rawDetails && rawDetails.length > 0 ? { details: rawDetails } : {}),
+      ...(typeof raw.command === "string" ? { command: raw.command } : {}),
+      ...(typeof raw.approveLabel === "string"
+        ? { approveLabel: raw.approveLabel }
+        : {}),
+      ...(typeof raw.rejectLabel === "string"
+        ? { rejectLabel: raw.rejectLabel }
+        : {}),
+    };
+  };
+
+  const parseChoiceExecArgs = (
+    raw: Record<string, unknown>,
+  ): ChoiceExecArgs => {
+    const parsed = ChoiceCardProps.safeParse(raw);
+    if (parsed.success) return parsed.data;
+    const rawOptions = Array.isArray(raw.options)
+      ? raw.options
+          .map((item, idx) => {
+            const entry = asObject(item);
+            const id = asString(entry.id) || `option-${idx + 1}`;
+            const label = asString(entry.label) || id;
+            const description =
+              typeof entry.description === "string"
+                ? entry.description
+                : undefined;
+            return {
+              id,
+              label,
+              ...(description ? { description } : {}),
+            };
+          })
+          .filter((option) => option.label.length > 0)
+      : [];
+    return {
+      title: asString(raw.title) || "Choose an option",
+      ...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+      options: rawOptions,
+    };
+  };
+
   return (
     <div className="my-2">
       {toolName === "askApproval" ? (
@@ -415,14 +447,14 @@ function DecisionToolCard({
           />
         ) : status === "executing" ? (
           <ApprovalCard
-            args={args as unknown as ApprovalExecArgs}
-            respond={respond as never}
+            args={parseApprovalExecArgs(args)}
+            respond={respond}
             result={undefined}
             status="executing"
           />
         ) : (
           <ApprovalCard
-            args={args as unknown as ApprovalExecArgs}
+            args={parseApprovalExecArgs(args)}
             respond={undefined}
             result={result ?? ""}
             status="complete"
@@ -438,14 +470,14 @@ function DecisionToolCard({
           />
         ) : status === "executing" ? (
           <ChoiceCard
-            args={args as unknown as ChoiceExecArgs}
-            respond={respond as never}
+            args={parseChoiceExecArgs(args)}
+            respond={respond}
             result={undefined}
             status="executing"
           />
         ) : (
           <ChoiceCard
-            args={args as unknown as ChoiceExecArgs}
+            args={parseChoiceExecArgs(args)}
             respond={undefined}
             result={result ?? ""}
             status="complete"
@@ -934,6 +966,11 @@ export function ToolPartRenderer({
   // Built-in image generation & reference editing -> GeneratedImageCard.
   if (toolName === "generate_image") {
     return <GeneratedImageCard part={part} />;
+  }
+
+  // Built-in Bot creation -> marquee live <BotAvatar> card.
+  if (toolName === "create_bot") {
+    return <CreateBotToolCard part={part} />;
   }
 
   // Persistent workspace artifacts -> inline creation card & compact edit chip.
