@@ -14,8 +14,8 @@ import {
   clientToken,
   RELEASE,
 } from "@openbot/shared/client-version";
-import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
-import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
+import { getDeployment } from "@/lib/api/domains/org-settings";
+import { listOrganizations } from "@/lib/api/domains/organizations";
 import { client, tryClient } from "@/lib/client";
 import { nativeFetch, pageFetch } from "./page-fetch";
 import { settleReactWork } from "./settle-react-work";

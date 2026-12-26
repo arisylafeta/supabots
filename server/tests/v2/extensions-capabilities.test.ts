@@ -1,8 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import * as z from "../../../app/src/lib/api/generated/index.zod";
+import {
+  type EnterpriseControls,
+  setEnterpriseControlsForTest,
+} from "../../src/admin/controls";
+import { HeadlessToolSuspension } from "../../src/chat/headless-tools";
 import { loadConfig } from "../../src/config";
-import { createV2Routes } from "../../src/v2";
+import type { TransportDeps } from "../../src/transport/deps";
+import * as z from "./support/schemas";
+import { createV2TransportRouter } from "../../src/transport/v2-router";
 import { testEnvironment } from "../support/environment";
 import {
   ADMIN,
@@ -15,37 +21,24 @@ import {
 
 /**
  * `/api/v2` Capabilities, Approvals, Approval rules, Boundaries and Network policies
- * (server/src/v2/capabilities.ts).
- *
- * Two shapes:
- * - an adapter mounted over a scripted v1 (`v1Fetch` fake) checks each operation reaches the right v1
- *   route with the right body, and maps the answer into the generated zod envelope;
- * - the real `createApp` with no enterprise controls, approvals or computer checks the degraded
- *   answers: empty pages and defaults to read, clean refusals to write.
+ * (`server/src/transport/routes/{capabilities,network-policies,boundaries,approvals-*}.routes.ts`).
  */
 
-type V1Call = { method: string; path: string; search: string; body: unknown };
-type V1Handler = (call: V1Call) => Response | undefined;
+afterEach(() => {
+  setEnterpriseControlsForTest(undefined);
+});
 
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
+const CREATED = "2026-01-01T00:00:00.000Z";
 
-const unmounted = () =>
-  new Response("404 Not Found", {
-    status: 404,
-    headers: { "content-type": "text/plain" },
-  });
-
-function createAdapter(handler: V1Handler, as: "admin" | "member" = "admin") {
-  const calls: V1Call[] = [];
+function createDirectAdapter(
+  deps: Partial<TransportDeps> = {},
+  as: "admin" | "member" = "admin",
+) {
   const user = as === "admin" ? ADMIN : MEMBER;
   const app = new Hono();
   app.route(
     "/api/v2",
-    createV2Routes({
+    createV2TransportRouter({
       config: loadConfig(testEnvironment()),
       requireUser: async (c, next) => {
         c.set("actor", {
@@ -56,18 +49,7 @@ function createAdapter(handler: V1Handler, as: "admin" | "member" = "admin") {
         });
         return next();
       },
-      v1Fetch: async (request) => {
-        const url = new URL(request.url);
-        const text = await request.text();
-        const call = {
-          method: request.method,
-          path: url.pathname,
-          search: url.search,
-          body: text ? JSON.parse(text) : undefined,
-        };
-        calls.push(call);
-        return handler(call) ?? unmounted();
-      },
+      ...deps,
     }),
   );
   const call = (method: string, path: string, body?: unknown) =>
@@ -80,24 +62,23 @@ function createAdapter(handler: V1Handler, as: "admin" | "member" = "admin") {
           }
         : {}),
     });
-  return { call, calls };
+  return { app, call };
 }
 
-const CREATED = "2026-01-01T00:00:00.000Z";
-
-const v1Overview = {
-  capabilities: [
-    {
-      capability: "useBots",
-      title: "Use Bots",
-      description: "Talk to Bots.",
-      default: true,
-      organization: null,
-      roles: { user: false, admin: true },
-      groups: { engineering: true },
-    },
-  ],
-  network: [
+function installFakeEnterprise(opts: {
+  removedNetwork?: boolean;
+  setCapability?: (input: Record<string, unknown>) => Promise<void>;
+} = {}) {
+  const capChanges: Array<Record<string, unknown>> = [];
+  const networkRows: Array<{
+    scopeKind: string;
+    scopeId: string;
+    mode: string;
+    rules: unknown[];
+    locked: boolean;
+    updatedBy: string | null;
+    updatedAt: string;
+  }> = [
     {
       scopeKind: "group",
       scopeId: "engineering",
@@ -116,8 +97,92 @@ const v1Overview = {
       updatedBy: null,
       updatedAt: CREATED,
     },
-  ],
-};
+  ];
+  let removedFlag = opts.removedNetwork ?? true;
+
+  const controls = {
+    store: {
+      capabilityRows: async () => [
+        {
+          scopeKind: "role",
+          scopeId: "user",
+          capability: "useBots",
+          allowed: false,
+        },
+        {
+          scopeKind: "role",
+          scopeId: "admin",
+          capability: "useBots",
+          allowed: true,
+        },
+        {
+          scopeKind: "group",
+          scopeId: "engineering",
+          capability: "useBots",
+          allowed: true,
+        },
+      ],
+      settings: async () => ({}),
+      groups: async () => ["engineering"],
+      networkPolicies: async () => networkRows,
+      setCapability: async (input: Record<string, unknown>) => {
+        capChanges.push(input);
+        if (opts.setCapability) await opts.setCapability(input);
+      },
+      setNetworkPolicy: async (input: {
+        scopeKind: string;
+        scopeId: string;
+        mode: string;
+        rules: unknown[];
+        locked: boolean;
+      }) => {
+        const idx = networkRows.findIndex(
+          (r) => r.scopeKind === input.scopeKind && r.scopeId === input.scopeId,
+        );
+        const next = {
+          ...input,
+          updatedBy: ADMIN.email,
+          updatedAt: CREATED,
+        };
+        if (idx >= 0) networkRows[idx] = next;
+        else networkRows.push(next);
+      },
+      removeNetworkPolicy: async () => removedFlag,
+      member: async () => ({ role: "user", groups: [] }),
+    },
+    deps: {
+      database: {
+        select: () => ({
+          from: () => Promise.resolve([]),
+        }),
+      },
+      auditStore: { insert: async () => {} },
+      env: {},
+    },
+    snapshot: () => undefined,
+    refresh: async () => {},
+    pushNetworkPolicies: async () => {},
+    capabilitiesFor: async () => ({
+      useBots: true,
+      createBots: true,
+      cloudBrowser: true,
+      cloudNetwork: true,
+      isolatedComputers: true,
+      hostAccess: true,
+      proactive: true,
+      recording: true,
+      shareSkills: true,
+    }),
+  } as unknown as EnterpriseControls;
+
+  setEnterpriseControlsForTest(controls);
+  return {
+    capChanges,
+    setRemoved: (v: boolean) => {
+      removedFlag = v;
+    },
+  };
+}
 
 const approval = {
   id: "appr-1",
@@ -199,11 +264,43 @@ const inbox = {
   ],
 };
 
+function fakeApprovals(
+  overrides: Record<string, unknown> = {},
+): NonNullable<NonNullable<TransportDeps["coworker"]>["approvals"]> {
+  return {
+    inbox: async () => inbox,
+    decide: async () => ({ id: "appr-1", status: "approved" }),
+    answerQuestion: async () => ({ id: "q-1", queued: true }),
+    dismissQuestion: async () => ({ id: "q-1", dismissed: true }),
+    createRule: async () => personRule,
+    updateRule: async () => personRule,
+    revoke: async () => {},
+    revokeRule: async () => {},
+    revokeConversationGrant: async () => {},
+    setPreferences: async (_u: string, p: Record<string, unknown>) => ({
+      ...inbox.preferences,
+      ...p,
+    }),
+    setTeamSettings: async (_u: string, p: Record<string, unknown>) => ({
+      ...inbox.team,
+      ...p,
+    }),
+    createTeamRule: async () => teamRule,
+    updateTeamRule: async () => teamRule,
+    revokeTeamRule: async () => {},
+    asksEveryStep: async () => false,
+    setAsksEveryStep: async () => {},
+    frontendAction: async () => ({ ok: true }),
+    ...overrides,
+  } as unknown as NonNullable<
+    NonNullable<TransportDeps["coworker"]>["approvals"]
+  >;
+}
+
 describe("API v2 Capabilities — permission switches", () => {
-  test("GET /capabilities maps v1 rows (user role → member) into ListCapabilitiesResponse", async () => {
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise" ? json(v1Overview) : undefined,
-    );
+  test("GET /capabilities maps rows (user role → member) into ListCapabilitiesResponse", async () => {
+    installFakeEnterprise();
+    const { call } = createDirectAdapter();
     const body = await expectSchema<{
       capabilities: Array<Record<string, unknown>>;
     }>(await call("GET", "/capabilities"), z.ListCapabilitiesResponse);
@@ -238,105 +335,21 @@ describe("API v2 Capabilities — permission switches", () => {
     );
   });
 
-  test("POST /capabilities/translate delegates to v1 and maps role scopes", async () => {
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/capabilities/translate"
-        ? json({
-            changes: [
-              {
-                scopeKind: "role",
-                scopeId: "user",
-                capability: "cloudBrowser",
-                allowed: false,
-              },
-            ],
-            summary: "Members lose the cloud browser.",
-            explanation: null,
-            check: { ok: true },
-            warning: null,
-          })
-        : undefined,
+  test("POST /capabilities/translate and /preview return 410 gone problems (never 404)", async () => {
+    const { call } = createExtensionHarness();
+    await assertProblem(
+      await call("POST", "/capabilities/translate", { text: "x" }),
+      410,
     );
-    const body = await expectSchema<{ changes: Array<{ scopeId: string }> }>(
-      await call("POST", "/capabilities/translate", {
-        text: "Members may not use the cloud browser",
-      }),
-      z.TranslateCapabilityChangesResponse,
+    await assertProblem(
+      await call("POST", "/capabilities/preview", { changes: [] }),
+      410,
     );
-    expect(body.changes[0]?.scopeId).toBe("member");
-    expect(calls[0]?.body).toEqual({
-      text: "Members may not use the cloud browser",
-    });
   });
 
-  test("POST /capabilities/preview sends v1 roles and maps people back", async () => {
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/capabilities/preview"
-        ? json({
-            check: { ok: true },
-            people: [
-              {
-                id: MEMBER.id,
-                email: MEMBER.email,
-                name: MEMBER.name,
-                role: "user",
-                groups: [],
-                capabilities: [],
-              },
-            ],
-            counts: {
-              people: 1,
-              losing: 0,
-              gaining: 0,
-              keeping: 0,
-              unchanged: 1,
-            },
-            activity: { days: 30, unmapped: [] },
-            warning: null,
-          })
-        : undefined,
-    );
-    const body = await expectSchema<{ people: Array<{ role: string }> }>(
-      await call("POST", "/capabilities/preview", {
-        changes: [
-          {
-            scopeKind: "role",
-            scopeId: "member",
-            capability: "useBots",
-            allowed: true,
-          },
-        ],
-      }),
-      z.PreviewCapabilityChangesResponse,
-    );
-    expect(body.people[0]?.role).toBe("member");
-    expect(calls[0]?.body).toEqual({
-      changes: [
-        {
-          scopeKind: "role",
-          scopeId: "user",
-          capability: "useBots",
-          allowed: true,
-        },
-      ],
-    });
-  });
-
-  test("POST /capabilities/batch-update saves through v1 batch", async () => {
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/capabilities/batch"
-        ? json({
-            saved: [
-              {
-                scopeKind: "organization",
-                scopeId: "",
-                capability: "proactive",
-                allowed: false,
-              },
-            ],
-          })
-        : undefined,
-    );
+  test("POST /capabilities/batch-update saves changes directly through enterprise controls", async () => {
+    const { capChanges } = installFakeEnterprise();
+    const { call } = createDirectAdapter();
     const body = await expectSchema<{ saved: unknown[] }>(
       await call("POST", "/capabilities/batch-update", {
         changes: [
@@ -346,57 +359,18 @@ describe("API v2 Capabilities — permission switches", () => {
             allowed: false,
           },
         ],
-        authoring: { source: "english", text: "Turn check-ins off" },
       }),
       z.BatchUpdateCapabilitiesResponse,
     );
     expect(body.saved).toEqual([
       { scopeKind: "organization", capability: "proactive", allowed: false },
     ]);
-    expect(calls[0]?.method).toBe("POST");
+    expect(capChanges).toHaveLength(1);
   });
 
-  test("v1 refusals keep their status as RFC-9457 problems", async () => {
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/capabilities/batch"
-        ? json(
-            { error: "Nobody is in that group.", problems: [{ row: 0 }] },
-            400,
-          )
-        : undefined,
-    );
-    const body = await assertProblem(
-      await call("POST", "/capabilities/batch-update", {
-        changes: [
-          {
-            scopeKind: "group",
-            scopeId: "ghost",
-            capability: "useBots",
-            allowed: true,
-          },
-        ],
-      }),
-      400,
-    );
-    expect(body.detail).toBe("Nobody is in that group.");
-    expect(body.problems).toEqual([{ row: 0 }]);
-  });
-
-  test("retired translate route returns 410 gone problem, never a 404", async () => {
-    const { call } = createExtensionHarness();
-    await assertProblem(
-      await call("POST", "/capabilities/translate", { text: "x" }),
-      410,
-    );
-  });
-
-  test("PATCH /capabilities/:id writes each level as one batch and answers the switch", async () => {
-    const { call, calls } = createAdapter((v1) => {
-      if (v1.path === "/api/admin/enterprise/capabilities/batch")
-        return json({ saved: [] });
-      if (v1.path === "/api/admin/enterprise") return json(v1Overview);
-      return undefined;
-    });
+  test("PATCH /capabilities/:id writes each level and answers the switch", async () => {
+    const { capChanges } = installFakeEnterprise();
+    const { call } = createDirectAdapter();
     await expectSchema(
       await call("PATCH", "/capabilities/useBots", {
         organization: true,
@@ -404,21 +378,23 @@ describe("API v2 Capabilities — permission switches", () => {
       }),
       z.UpdateCapabilityResponse,
     );
-    expect(calls[0]?.body).toEqual({
-      changes: [
-        { scopeKind: "organization", capability: "useBots", allowed: true },
-        {
-          scopeKind: "role",
-          scopeId: "user",
-          capability: "useBots",
-          allowed: false,
-        },
-      ],
-    });
+    expect(capChanges).toEqual([
+      expect.objectContaining({
+        scopeKind: "organization",
+        capability: "useBots",
+        allowed: true,
+      }),
+      expect.objectContaining({
+        scopeKind: "role",
+        scopeId: "user",
+        capability: "useBots",
+        allowed: false,
+      }),
+    ]);
   });
 
   test("PATCH /capabilities/:id on an unknown switch is a 404 problem", async () => {
-    const { call } = createAdapter(() => undefined);
+    const { call } = createDirectAdapter();
     await assertProblem(
       await call("PATCH", "/capabilities/flying", { organization: true }),
       404,
@@ -447,9 +423,8 @@ describe("API v2 Capabilities — permission switches", () => {
 
 describe("API v2 Network policies", () => {
   test("GET /network-policies lists the organization first with v2 ids", async () => {
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise" ? json(v1Overview) : undefined,
-    );
+    installFakeEnterprise();
+    const { call } = createDirectAdapter();
     const body = await expectSchema<{
       networkPolicies: Array<{ id: string }>;
     }>(await call("GET", "/network-policies"), z.ListNetworkPoliciesResponse);
@@ -468,13 +443,9 @@ describe("API v2 Network policies", () => {
     expect(body).toEqual({ networkPolicies: [], nextCursor: null });
   });
 
-  test("PUT /network-policies/group:<name> saves through v1 and answers the policy", async () => {
-    const { call, calls } = createAdapter((v1) => {
-      if (v1.path === "/api/admin/enterprise/network" && v1.method === "PUT")
-        return json({ saved: v1.body });
-      if (v1.path === "/api/admin/enterprise") return json(v1Overview);
-      return undefined;
-    });
+  test("PUT /network-policies/group:<name> saves directly and answers the policy", async () => {
+    installFakeEnterprise();
+    const { call } = createDirectAdapter();
     const body = await expectSchema<{ id: string }>(
       await call("PUT", "/network-policies/group:engineering", {
         mode: "allowlist_only",
@@ -484,24 +455,14 @@ describe("API v2 Network policies", () => {
       z.ReplaceNetworkPolicyResponse,
     );
     expect(body.id).toBe("group:engineering");
-    expect(calls[0]?.body).toMatchObject({
-      scopeKind: "group",
-      scopeId: "engineering",
-      mode: "allowlist_only",
-    });
   });
 
   test("DELETE /network-policies/:id answers 204, and 404 for one never set", async () => {
-    let removed = true;
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/network/group"
-        ? json({ removed })
-        : undefined,
-    );
+    const { setRemoved } = installFakeEnterprise({ removedNetwork: true });
+    const { call } = createDirectAdapter();
     const ok = await call("DELETE", "/network-policies/group:engineering");
     expect(ok.status).toBe(204);
-    expect(calls[0]?.search).toBe("?group=engineering");
-    removed = false;
+    setRemoved(false);
     await assertProblem(
       await call("DELETE", "/network-policies/group:engineering"),
       404,
@@ -509,44 +470,32 @@ describe("API v2 Network policies", () => {
     );
   });
 
-  test("POST /network-policies/replay unwraps the v1 report", async () => {
-    const report = {
-      scanned: 3,
-      covered: 3,
-      wouldBlock: 1,
-      wouldAllow: 0,
-      undecided: 0,
-      unchanged: 2,
-      hosts: [],
-      sites: 2,
-    };
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/admin/enterprise/network/replay"
-        ? json({ report })
-        : undefined,
+  test("retired network translate & replay routes return 410 gone", async () => {
+    const { call } = createDirectAdapter();
+    await assertProblem(
+      await call("POST", "/network-policies/translate", { text: "allow github" }),
+      410,
     );
-    const body = await expectSchema(
+    await assertProblem(
       await call("POST", "/network-policies/replay", {
         scopeKind: "organization",
         mode: "allowlist_only",
         rules: [],
         locked: false,
       }),
-      z.ReplayNetworkPolicyResponse,
+      410,
     );
-    expect(body).toEqual(report);
   });
 });
 
 describe("API v2 Boundaries", () => {
   test("GET /boundaries reads the computer policy with labels", async () => {
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/computers/policy"
-        ? json({
-            policy: { mode: "dry-run", deny: ["false"], allow: ["true"] },
-          })
-        : undefined,
-    );
+    const { call } = createDirectAdapter({
+      computerGateway: {} as TransportDeps["computerGateway"],
+      computerPolicy: {
+        get: () => ({ mode: "dry-run", deny: ["false"], allow: ["true"], labels: {} }),
+      } as unknown as TransportDeps["computerPolicy"],
+    });
     const body = await expectSchema(
       await call("GET", "/boundaries"),
       z.GetBoundariesResponse,
@@ -581,19 +530,20 @@ describe("API v2 Boundaries", () => {
     );
   });
 
-  test("POST /boundaries/replay sends { policy, limit } to v1 dry-run and unwraps the report", async () => {
-    const report = {
-      scanned: 0,
-      wouldRefuse: 0,
-      wouldAllow: 0,
-      unchanged: 0,
-      changes: [],
-    };
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/computers/policy-dry-run"
-        ? json({ report })
-        : undefined,
-    );
+  test("POST /boundaries/replay dry-runs against auditReader history", async () => {
+    const limits: number[] = [];
+    const { call } = createDirectAdapter({
+      computerGateway: {} as TransportDeps["computerGateway"],
+      computerPolicy: {
+        get: () => ({ mode: "enforce", deny: [], allow: ["true"], labels: {} }),
+      } as unknown as TransportDeps["computerPolicy"],
+      auditReader: {
+        list: async (q: { limit?: number }) => {
+          if (q.limit) limits.push(q.limit);
+          return { events: [], nextCursor: null };
+        },
+      } as unknown as TransportDeps["auditReader"],
+    });
     const body = await expectSchema(
       await call("POST", "/boundaries/replay", {
         boundaries: { mode: "enforce", deny: [], allow: ["true"] },
@@ -601,11 +551,14 @@ describe("API v2 Boundaries", () => {
       }),
       z.ReplayBoundariesResponse,
     );
-    expect(body).toEqual(report);
-    expect(calls[0]?.body).toEqual({
-      policy: { mode: "enforce", deny: [], allow: ["true"] },
-      limit: 50,
+    expect(body).toEqual({
+      scanned: 0,
+      wouldRefuse: 0,
+      wouldAllow: 0,
+      unchanged: 0,
+      changes: [],
     });
+    expect(limits).toEqual([50]);
   });
 
   test("a member is refused the boundaries", async () => {
@@ -615,15 +568,10 @@ describe("API v2 Boundaries", () => {
 });
 
 describe("API v2 Approvals — the person's own", () => {
-  const inboxAdapter = (extra: V1Handler = () => undefined) =>
-    createAdapter((v1) =>
-      v1.path === "/api/approvals" && v1.method === "GET"
-        ? json(inbox)
-        : extra(v1),
-    );
-
   test("GET /people/me/approvals, questions, conversation grants and rules read the inbox", async () => {
-    const { call } = inboxAdapter();
+    const { call } = createDirectAdapter({
+      coworker: { approvals: fakeApprovals() },
+    });
     const approvals = await expectSchema<{ approvals: unknown[] }>(
       await call("GET", "/people/me/approvals"),
       z.ListApprovalsResponse,
@@ -654,29 +602,30 @@ describe("API v2 Approvals — the person's own", () => {
     });
   });
 
-  test("POST decide delegates to v1 decision and answers the decided approval", async () => {
-    const { call, calls } = inboxAdapter((v1) =>
-      v1.path === "/api/approvals/appr-1/decision"
-        ? json({ id: "appr-1", status: "approved" })
-        : undefined,
-    );
+  test("POST decide calls approvals.decide directly and answers the decided approval", async () => {
+    const decisions: Array<{ id: string; decision: string }> = [];
+    const { call } = createDirectAdapter({
+      coworker: {
+        approvals: fakeApprovals({
+          decide: async (_u: string, id: string, decision: string) => {
+            decisions.push({ id, decision });
+            return { id, status: "approved" };
+          },
+        }),
+      },
+    });
     await expectSchema(
       await call("POST", "/people/me/approvals/appr-1/decide", {
         decision: "allow_once",
       }),
       z.DecideApprovalResponse,
     );
-    expect(calls[0]?.body).toEqual({ decision: "allow_once" });
+    expect(decisions).toEqual([{ id: "appr-1", decision: "allow_once" }]);
   });
 
   test("respond maps continueHere; dismiss and deletes answer 204", async () => {
-    const { call } = createAdapter((v1) => {
-      if (v1.path === "/api/approvals/questions/q-1/respond")
-        return json({ id: "q-1", queued: true });
-      if (v1.path === "/api/approvals/questions/q-1/dismiss")
-        return json({ id: "q-1", dismissed: true });
-      if (v1.method === "DELETE") return json({ revoked: true });
-      return undefined;
+    const { call } = createDirectAdapter({
+      coworker: { approvals: fakeApprovals() },
     });
     const body = await expectSchema(
       await call("POST", "/people/me/questions/q-1/respond", {
@@ -697,11 +646,9 @@ describe("API v2 Approvals — the person's own", () => {
   });
 
   test("POST /people/me/approval-rules answers 201 with the rule", async () => {
-    const { call } = createAdapter((v1) =>
-      v1.path === "/api/approvals/rules"
-        ? json({ rule: personRule }, 201)
-        : undefined,
-    );
+    const { call } = createDirectAdapter({
+      coworker: { approvals: fakeApprovals() },
+    });
     await expectSchema(
       await call("POST", "/people/me/approval-rules", {
         botId: "*",
@@ -715,18 +662,25 @@ describe("API v2 Approvals — the person's own", () => {
     );
   });
 
-  test("computer-steps maps v1 waiting and done answers", async () => {
+  test("computer-steps maps waiting suspension and done result directly", async () => {
     let waiting = true;
-    const { call, calls } = createAdapter((v1) =>
-      v1.path === "/api/approvals/computer/bot-1"
-        ? waiting
-          ? json(
-              { waiting: true, approvalId: "appr-9", reason: "Asks first." },
-              202,
-            )
-          : json({ result: { ok: true } })
-        : undefined,
-    );
+    const { call } = createDirectAdapter({
+      coworker: {
+        approvals: fakeApprovals({
+          frontendAction: async () => {
+            if (waiting) {
+              throw new HeadlessToolSuspension("Asks first.", {
+                kind: "approval",
+                requestId: "appr-9",
+                toolCallId: "c",
+                summary: "Asks first.",
+              });
+            }
+            return { ok: true };
+          },
+        }),
+      },
+    });
     const conversation = {
       runId: "r",
       threadId: "t",
@@ -747,7 +701,6 @@ describe("API v2 Approvals — the person's own", () => {
       approvalId: "appr-9",
       reason: "Asks first.",
     });
-    expect(calls[0]?.body).toEqual(conversation);
     waiting = false;
     const second = await expectSchema(
       await call("POST", "/people/me/computer-steps", {
@@ -792,8 +745,8 @@ describe("API v2 Approvals — the person's own", () => {
 
 describe("API v2 Approval rules & settings — the organization's", () => {
   test("GET /approval-settings and /approval-rules read the inbox for any member", async () => {
-    const { call } = createAdapter(
-      (v1) => (v1.path === "/api/approvals" ? json(inbox) : undefined),
+    const { call } = createDirectAdapter(
+      { coworker: { approvals: fakeApprovals() } },
       "member",
     );
     const settings = await expectSchema(
@@ -837,36 +790,9 @@ describe("API v2 Approval rules & settings — the organization's", () => {
     );
   });
 
-  test("create, batch-create, replay and translate reach the v1 team-rule routes", async () => {
-    const { call, calls } = createAdapter((v1) => {
-      if (v1.path === "/api/approvals/team/rules" && v1.method === "POST")
-        return json({ rule: teamRule }, 201);
-      if (v1.path === "/api/approvals/team/rules/batch")
-        return json({ rules: [teamRule] }, 201);
-      if (v1.path === "/api/approvals/team/rules/backtest")
-        return json({
-          check: { ok: true },
-          warning: null,
-          report: {
-            scanned: 0,
-            matched: 0,
-            changed: 0,
-            removedAsks: 0,
-            removedDenied: 0,
-            addedAsks: 0,
-            fixed: 0,
-            changes: [],
-          },
-        });
-      if (v1.path === "/api/approvals/team/rules/translate")
-        return json({
-          rules: [],
-          summary: null,
-          explanation: null,
-          check: { ok: true },
-          warning: null,
-        });
-      return undefined;
+  test("POST /approval-rules creates a team rule and retired batch/replay/translate return 410 gone", async () => {
+    const { call } = createDirectAdapter({
+      coworker: { approvals: fakeApprovals() },
     });
     const rule = {
       botId: "*",
@@ -880,24 +806,20 @@ describe("API v2 Approval rules & settings — the organization's", () => {
       z.CreateApprovalRuleResponse,
       201,
     );
-    await expectSchema(
+    await assertProblem(
       await call("POST", "/approval-rules/batch-create", { rules: [rule] }),
-      z.BatchCreateApprovalRulesResponse,
-      201,
+      410,
+      "gone",
     );
-    await expectSchema(
+    await assertProblem(
       await call("POST", "/approval-rules/replay", { rules: [rule] }),
-      z.ReplayApprovalRulesResponse,
+      410,
+      "gone",
     );
-    await expectSchema(
+    await assertProblem(
       await call("POST", "/approval-rules/translate", { text: "Allow GitHub" }),
-      z.TranslateApprovalRulesResponse,
+      410,
+      "gone",
     );
-    expect(calls.map((c) => c.path)).toEqual([
-      "/api/approvals/team/rules",
-      "/api/approvals/team/rules/batch",
-      "/api/approvals/team/rules/backtest",
-      "/api/approvals/team/rules/translate",
-    ]);
   });
 });

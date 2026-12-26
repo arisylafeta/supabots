@@ -55,17 +55,20 @@ const gateway = createComputerGateway({
   auditStore: { insert: async () => undefined },
   policy: () => ({ mode: "enforce", allow: ["true"], deny: [] }),
   approvalGate: (candidate) => service.gate(candidate),
-  fetchImpl: async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path !== "/click" && path !== "/type")
-      throw new Error(`Unexpected ${path}`);
-    clicks.push(JSON.parse(String(init?.body)));
-    return Response.json({
-      action: "click",
-      url: "https://httpbin.org/forms/post",
-      elapsedMs: 1,
-    });
-  },
+  fetchImpl: Object.assign(
+    async (url: URL | RequestInfo, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      if (path !== "/click" && path !== "/type")
+        throw new Error(`Unexpected ${path}`);
+      clicks.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        action: "click",
+        url: "https://httpbin.org/forms/post",
+        elapsedMs: 1,
+      });
+    },
+    { preconnect: fetch.preconnect },
+  ),
 });
 const run = (snapshot: ApprovalContinuation, actorId: string, bot = botId) => {
   const tool = createHeadlessComputerTools({

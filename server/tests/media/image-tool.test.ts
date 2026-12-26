@@ -91,7 +91,7 @@ describe("generate_image tool", () => {
         {
           name: "sketch.png",
           mimeType: "image/png",
-          bytes: VALID_PNG,
+          bytes: Buffer.from(VALID_PNG),
         },
       ],
       [
@@ -99,7 +99,7 @@ describe("generate_image tool", () => {
         {
           name: "notes.txt",
           mimeType: "text/plain",
-          bytes: new TextEncoder().encode("not an image"),
+          bytes: Buffer.from("not an image"),
         },
       ],
     ]);
@@ -165,7 +165,7 @@ describe("generate_image tool", () => {
       loadReferenceAttachment: async () => ({
         name: "huge.png",
         mimeType: "image/png",
-        bytes: new Uint8Array(Math.floor(MAX_TOTAL_REFERENCE_BYTES / 2) + 1024),
+        bytes: Buffer.alloc(Math.floor(MAX_TOTAL_REFERENCE_BYTES / 2) + 1024),
       }),
       saveAttachment: async () => {
         throw new Error("should not save");

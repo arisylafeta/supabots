@@ -124,7 +124,7 @@ async function harness() {
   };
 }
 
-function upload(
+async function upload(
   app: Hono<{ Variables: AppVariables }>,
   channelId: string,
   file: File,
@@ -2242,10 +2242,10 @@ describe("DELETE /:id", () => {
         await stampWritten.promise;
         const app = attachmentApp(namedDatabase, member);
         let settled = false;
-        const withdrawal = app
-          .request(`http://test/${id}`, { method: "DELETE" })
-          .then(
-            (value) => {
+        const withdrawal = Promise.resolve(
+          app.request(`http://test/${id}`, { method: "DELETE" }),
+        ).then(
+          (value) => {
               settled = true;
               return value;
             },

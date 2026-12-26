@@ -456,7 +456,7 @@ describe("create_bot declarative manifest & AgentProfileStore avatar generation"
         roleDescription: `Created directly via profile store #${i}`,
         visibility: "private",
       });
-      assertValidBloub(bot.avatarDesign);
+      assertValidBloub(bot.avatarDesign ?? null);
       expect(bot.avatarDesign?.shape).not.toBe("capsule");
       const pair = `${bot.avatarDesign?.shape}:${bot.avatarDesign?.color}`;
       expect(pairs.has(pair)).toBe(false);
@@ -507,6 +507,6 @@ describe("create_bot declarative manifest & AgentProfileStore avatar generation"
       roleDescription: "Created via store under collision exhaustion",
       visibility: "private",
     });
-    assertValidBloub(fromStore.avatarDesign);
+    assertValidBloub(fromStore.avatarDesign ?? null);
   });
 });

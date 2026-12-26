@@ -368,7 +368,16 @@ describe("artifact_create flat icon schema and normalization", () => {
   test("documents curated flat icon slugs without instructing emojis and normalizes emoji/invalid icons to null", async () => {
     const capturedIcons: Array<string | null | undefined> = [];
     const stubStore = {
-      async createArtifact(_scope, input) {
+      async createArtifact(
+        _scope: unknown,
+        input: {
+          kind: string;
+          title: string;
+          icon?: string | null;
+          visibility?: string;
+          sourceText: string;
+        },
+      ) {
         capturedIcons.push(input.icon);
         return {
           id: "art_icon_test",

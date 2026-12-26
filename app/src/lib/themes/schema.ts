@@ -36,20 +36,6 @@ export type BackdropEngine = (typeof BACKDROP_ENGINES)[number];
 export const COMPOSER_CHROMES = ["none", "snow-cap", "ascii-lip"] as const;
 export const AGENT_ACCESSORIES = ["none", "santa-hat"] as const;
 
-export const TOKEN_KEYS = [
-  "background",
-  "sidebar",
-  "card",
-  "foreground",
-  "mutedForeground",
-  "primary",
-  "primaryForeground",
-  "ring",
-  "border",
-  "sidebarAccent",
-] as const;
-export type ThemeTokenKey = (typeof TOKEN_KEYS)[number];
-
 /* ── Safe CSS colour guard ─────────────────────────────────────────────────────────────────────── */
 
 const FORBIDDEN = [
@@ -137,8 +123,6 @@ export const BotOSThemePackSchema = z.object({
 });
 
 export type BotOSThemePack = z.infer<typeof BotOSThemePackSchema>;
-/** What a pack looks like on the way in, before defaults are filled. */
-export type BotOSThemePackInput = z.input<typeof BotOSThemePackSchema>;
 
 /* ── Parse / serialize ─────────────────────────────────────────────────────────────────────────── */
 

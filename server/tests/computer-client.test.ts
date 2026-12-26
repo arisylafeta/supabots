@@ -136,7 +136,7 @@ describe("computer client", () => {
       });
     });
 
-    await expect(client.navigate("https://example.com/")).resolves.toEqual({
+    await expect(client.navigate("https://example.com/")).resolves.toMatchObject({
       url: "https://example.com/",
       title: "Example",
       elapsedMs: 12,

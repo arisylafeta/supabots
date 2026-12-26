@@ -530,7 +530,7 @@ describe("the computer gateway", () => {
         run: (gateway: Awaited<ReturnType<typeof gatewayWith>>["gateway"]) =>
           gateway.writeFile(botSeat("bot-1"), ACTOR, {
             path: "notes.md",
-            text: "kept",
+            contents: "kept",
           }),
       },
     ]) {
@@ -897,7 +897,7 @@ describe("the computer gateway", () => {
 
     const result = await gateway.screenshot(botSeat("bot-1"));
 
-    expect(result).toEqual({
+    expect(result as unknown).toEqual({
       image: "aGVsbG8=",
       mimeType: "image/png",
     });

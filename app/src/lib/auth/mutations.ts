@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import { updatePerson } from "@/lib/api/generated/people/people";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { updatePerson } from "@/lib/api/domains/people";
+import { once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import {
   desktopConnectionQueryOptions,
   invokeDesktop,
@@ -78,20 +79,15 @@ export function signOutMutationOptions(queryClient: QueryClient) {
 }
 
 /** Saves the person's display name, then refreshes who they are. */
-export function updateProfileNameMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+export const updateProfileNameMutationOptions = (qc: QueryClient) =>
+  mutationOptions({
     mutationFn: (name: string) =>
-      updatePerson(
-        organizationId(),
-        "me",
-        { name },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Your name could not be saved" },
-      ),
+      updatePerson(organizationId(), "me", { name }, once(), {
+        fallback: "Your name could not be saved",
+      }),
     onSuccess: () =>
-      queryClient.invalidateQueries({
+      qc.invalidateQueries({
         queryKey: authKeys.currentUser(),
         refetchType: "all",
       }),
   });
-}

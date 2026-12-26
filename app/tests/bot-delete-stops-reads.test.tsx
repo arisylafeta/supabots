@@ -12,7 +12,7 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BotProfileRoutePage } from "@/components/bot-profile/page";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { getGetComputerUrl } from "@/lib/api/generated/computers/computers";
+import { getGetComputerUrl } from "@/lib/api/domains/computers";
 import { organizationId } from "@/lib/api/request";
 import { queryClient } from "@/query-client";
 import {

@@ -85,6 +85,7 @@ test("run history maps an open run to running and serializes times", async () =>
             startedAt: new Date("2026-09-29T10:00:00Z"),
             finishedAt: null,
             error: null,
+            source: "schedule" as const,
           },
           {
             id: "r1",
@@ -92,6 +93,7 @@ test("run history maps an open run to running and serializes times", async () =>
             startedAt: new Date("2026-09-29T09:00:00Z"),
             finishedAt: new Date("2026-09-29T09:01:00Z"),
             error: "boom",
+            source: "schedule" as const,
           },
         ];
       },

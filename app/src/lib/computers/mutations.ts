@@ -1,12 +1,13 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { replaceBoundaries } from "@/lib/api/generated/boundaries/boundaries";
 import {
   resetComputer,
   stopComputer,
   updateComputer,
-} from "@/lib/api/generated/computers/computers";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/computers";
+import { replaceBoundaries } from "@/lib/api/domains/governance";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { clearActivity } from "./activity";
 import { type ActionPolicy, computerKeys } from "./queries";
@@ -22,10 +23,6 @@ const PAST: Record<ComputerAction, string> = {
   reset: "reset",
   update: "updated",
 };
-
-function invalidateComputers(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: computerKeys.all });
-}
 
 /** What a reset names: whose computer, as `person:<id>` or `bot:<id>`, and on a shared one the Bot's seat. */
 export type ResetTarget = { computer: string; botId?: string };
@@ -76,9 +73,9 @@ export async function botsOnReset(
  * Named by whose computer it is, not by a Bot: the computer on the list is somebody else's, and the
  * Bot routes act on the asker's own. `botId` names one seat on a shared computer.
  */
-export function setComputerStateMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const setComputerStateMutationOptions = (qc: QueryClient) =>
+  mutationOptions({
+    mutationFn: async (v: {
       computer: string;
       botId?: string;
       action: ComputerAction;
@@ -87,51 +84,37 @@ export function setComputerStateMutationOptions(queryClient: QueryClient) {
         stop: stopComputer,
         reset: resetComputer,
         update: updateComputer,
-      }[variables.action];
+      }[v.action];
       await act(
         organizationId(),
-        {
-          computer: variables.computer,
-          ...(variables.botId ? { botId: variables.botId } : {}),
-        },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: `The computer could not be ${PAST[variables.action]}.` },
+        { computer: v.computer, ...(v.botId ? { botId: v.botId } : {}) },
+        once(),
+        { fallback: `The computer could not be ${PAST[v.action]}.` },
       );
     },
     /** A reset deletes the profile those commands ran on; a stop keeps it, so only reset forgets. */
-    onSuccess: async (_result, variables) => {
-      if (variables.action === "reset")
-        for (const bot of await botsOnReset(queryClient, variables))
-          clearActivity(bot);
-      return invalidateComputers(queryClient);
+    onSuccess: async (_result, v) => {
+      if (v.action === "reset")
+        for (const bot of await botsOnReset(qc, v)) clearActivity(bot);
+      return qc.invalidateQueries({ queryKey: computerKeys.all });
     },
   });
-}
 
-/**
- * Replace the whole policy.
- *
- * A PUT rather than a patch because the rules are ordered and evaluated as a set: sending a
- * difference would leave the server deciding where a new rule belongs, and where a deny sits
- * relative to an allow is most of what a policy means.
- */
 /**
  * A rule written from a sentence in plain English, recorded with the save that adds it: the trail
  * keeps what the admin asked for beside the rule that was enforced.
  */
 export type PolicyAuthoring = { source: "english"; text: string };
 
-export function saveActionPolicyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (
+/** Replace the whole policy (PUT because rule ordering is evaluated as a set). */
+export const saveActionPolicyMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [computerKeys.all],
+    (
       next: ActionPolicy & { authoring?: PolicyAuthoring },
     ): Promise<ActionPolicy> =>
-      replaceBoundaries(
-        organizationId(),
-        next,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "The boundary could not be saved." },
-      ),
-    onSuccess: () => invalidateComputers(queryClient),
-  });
-}
+      replaceBoundaries(organizationId(), next, once(), {
+        fallback: "The boundary could not be saved.",
+      }),
+  );

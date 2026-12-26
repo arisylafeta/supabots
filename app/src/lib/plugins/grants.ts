@@ -4,31 +4,15 @@ import {
   authorizeSharedConnectionAction,
   getConnectionAuthorizations,
   getSharedConnectionAuthorizations,
-} from "@/lib/api/generated/connections/connections";
-import type { ActionAuthorizations } from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/connections";
+import { once } from "@/lib/api/every-page";
+import type { ActionAuthorizations } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { desktopShell } from "@/lib/desktop/shell";
 import type { ConsentAction } from "./enablement-notes";
 
-/**
- * What one account holds at one app, action by action, as getConnectionAuthorizations (a person's
- * own) or getSharedConnectionAuthorizations (an app's shared account) answers it.
- */
-export type GrantState =
-  | {
-      action: string;
-      state: "authorized";
-      scopes: string[];
-      /**
-       * `held`: this account holds an authorization for it. `not-required`: the provider publishes
-       * no authorization for it at all, so it is usable and no approval ever touches it. See
-       * {@link coveredByApproval}, the one place this is turned into what an approval covers.
-       */
-      authorization: "held" | "not-required";
-    }
-  | { action: string; state: "needs-consent"; scopes: string[] }
-  | { action: string; state: "needs-admin"; missing: string[] }
-  | { action: string; state: "unknown"; reason: string };
+/** What one account holds at one app, action by action. */
+export type GrantState = ActionAuthorizations["actions"][number];
 
 export const grantKeys = {
   forServer: (serverId: string, shared = false) =>
@@ -51,7 +35,7 @@ function grantsOf(
         reason: answer.reason ?? "Couldn't read what this account allows.",
       },
     ];
-  return answer.actions as GrantState[];
+  return answer.actions;
 }
 
 export function grantsQueryOptions(
@@ -98,7 +82,7 @@ export function authorizeActionMutationOptions(
             ? ("apps" as const)
             : ("connections" as const),
       };
-      const headers = { "Idempotency-Key": idempotencyKey() };
+      const headers = once();
       const options = { fallback: "Couldn't authorize that action." };
       const started = shared
         ? await authorizeSharedConnectionAction(

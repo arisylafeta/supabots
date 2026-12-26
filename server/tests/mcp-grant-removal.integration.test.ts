@@ -32,7 +32,7 @@ const broker: ConnectedAppBroker = {
   authorizations: null,
   grantsFor: async () => [],
   listApps: async () => [],
-  ensureAuthConfig: async () => undefined,
+  ensureAuthConfig: async () => "not-needed",
   deleteAuthConfig: async () => undefined,
   authorize: async () => {
     throw new Error("the removal path asked the broker to begin a connection");
@@ -40,6 +40,11 @@ const broker: ConnectedAppBroker = {
   isConnected: async () => true,
   revoke: async () => true,
   accountName: async () => null,
+  connectionFields: async () => [],
+  connectWithFields: async () => {
+    throw new Error("unused");
+  },
+  revokeAccount: async () => undefined,
 };
 
 const events: { eventType: string; payload: Record<string, unknown> }[] = [];
@@ -69,6 +74,11 @@ const store = createPluginStore({
     revoke: async () => {
       throw new Error("the removal path asked the vault to revoke a secret");
     },
+    rotate: async () => {
+      throw new Error("the removal path asked the vault to rotate a secret");
+    },
+    isLive: async () => false,
+    findLiveByKey: async () => null,
   },
   encryptionKey: "x".repeat(44),
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),

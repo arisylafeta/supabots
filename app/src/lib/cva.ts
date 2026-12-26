@@ -25,11 +25,8 @@ type Props<T> = T extends ConfigSchema
   ? ConfigVariants<T> & ClassProp
   : ClassProp;
 
-// biome-ignore lint/suspicious/noExplicitAny: matches class-variance-authority's generic helper signature
-export type VariantProps<Component extends (...args: any) => any> = Omit<
-  NonNullable<Parameters<Component>[0]>,
-  "class" | "className"
->;
+export type VariantProps<Component extends (...args: never[]) => unknown> =
+  Omit<NonNullable<Parameters<Component>[0]>, "class" | "className">;
 
 function falsyToString<T>(value: T): T | string {
   if (typeof value === "boolean") return `${value}`;
@@ -84,7 +81,7 @@ export function cva<T extends ConfigSchema = ConfigSchema>(
         for (const [key, expected] of Object.entries(conditions)) {
           const actual = resolved[key];
           if (Array.isArray(expected)) {
-            if (!expected.includes(actual as never)) {
+            if (!(expected as readonly unknown[]).includes(actual)) {
               matches = false;
               break;
             }

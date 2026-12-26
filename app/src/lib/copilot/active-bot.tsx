@@ -90,17 +90,6 @@ export function useActiveBotHolder(): BotHolder {
 export type CallingAgent = { agentId?: string; runtimeAgentId?: string };
 
 /**
- * What the SDK hands a frontend tool's handler, taken from the SDK's own type so the handlers here
- * cannot drift from it. Every part optional: a handler is also called by tests and by the approval
- * gate's wrapper, which pass only what they have.
- */
-export type ToolCallContext = {
-  agent?: CallingAgent;
-  toolCall?: { id: string; name?: string };
-  signal?: AbortSignal;
-};
-
-/**
  * The Bot a tool call was made by, which is not always the Bot on screen.
  *
  * A RUN OUTLIVES THE SCREEN THAT STARTED IT. The provider is app-wide, so a turn the person walked

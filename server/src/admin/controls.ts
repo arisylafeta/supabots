@@ -139,6 +139,13 @@ export function enterpriseControls(): EnterpriseControls | undefined {
   return installed;
 }
 
+export function setEnterpriseControlsForTest(
+  next: EnterpriseControls | undefined,
+): void {
+  installed = next;
+  setControlsRuntime(next);
+}
+
 function commandOf(payload: Record<string, unknown>): string | undefined {
   const command = payload.command;
   return typeof command === "string" && command.trim() ? command : undefined;

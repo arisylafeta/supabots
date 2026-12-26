@@ -1,5 +1,5 @@
-import { translateCapabilityChanges as translate } from "@/lib/api/generated/capabilities/capabilities";
-import type { CapabilityChangeScopeKind } from "@/lib/api/generated/model";
+import { translateCapabilityChanges as translate } from "@/lib/api/domains/governance";
+import type { CapabilityChangeScopeKind } from "@/lib/api/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import type { CapabilityKey } from "@/lib/enterprise/queries";
 

@@ -4,32 +4,20 @@ import {
   resolveTask,
   retryTask,
   stopTask,
-} from "@/lib/api/generated/tasks/tasks";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/work";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { type BotTask, botTaskOf, taskKeys } from "./queries";
 
-/** A key for one write, so a retry of it is recognised as the same write. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
+const KEYS = [taskKeys.all, botLifecycleKeys.attention] as const;
 
-/** A task's state moves the sidebar's badge as well as the lists, so both are read again. */
-function invalidateTasks(queryClient: QueryClient) {
-  return Promise.all([
-    queryClient.invalidateQueries({ queryKey: taskKeys.all }),
-    queryClient.invalidateQueries({ queryKey: botLifecycleKeys.attention }),
-  ]);
-}
-
-/** Mark a task done, or reopen one marked done. Its conversation stays either way. */
-export const resolveTaskMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: async ({
-      id,
-      done,
-    }: {
-      id: string;
-      done: boolean;
-    }): Promise<BotTask> =>
+/** Mark a task done, or reopen one marked done. */
+export const resolveTaskMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    KEYS,
+    async ({ id, done }: { id: string; done: boolean }): Promise<BotTask> =>
       botTaskOf(
         (
           await (done ? resolveTask : reopenTask)(
@@ -44,16 +32,14 @@ export const resolveTaskMutationOptions = (queryClient: QueryClient) =>
           )
         ).task,
       ),
-    onSuccess: () => invalidateTasks(queryClient),
-  });
+  );
 
-/**
- * Try again: a task that couldn't finish runs its turn once more, in its own conversation. The server
- * keys the run on the turn count, so pressing it twice runs it once.
- */
-export const tryTaskAgainMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: async (id: string): Promise<BotTask> =>
+/** Re-run a failed task in its own conversation (server deduplicates on turn count). */
+export const tryTaskAgainMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    KEYS,
+    async (id: string): Promise<BotTask> =>
       botTaskOf(
         (
           await retryTask(organizationId(), id, once(), {
@@ -61,15 +47,10 @@ export const tryTaskAgainMutationOptions = (queryClient: QueryClient) =>
           })
         ).task,
       ),
-    onSuccess: () => invalidateTasks(queryClient),
-  });
+  );
 
-/**
- * Stop: the task's work stops as Stop in its thread stops it, and the steps it finished stay done.
- * The answer is the task as it stands once the stop landed, so its card and row read Stopped at
- * once, before the lists are read again.
- */
-export const stopTaskMutationOptions = (queryClient: QueryClient) =>
+/** Stop a running task and immediately seed its detail cache with the stopped state. */
+export const stopTaskMutationOptions = (qc: QueryClient) =>
   mutationOptions({
     mutationFn: async (id: string): Promise<BotTask> =>
       botTaskOf(
@@ -80,7 +61,9 @@ export const stopTaskMutationOptions = (queryClient: QueryClient) =>
         ).task,
       ),
     onSuccess: (task) => {
-      queryClient.setQueryData(taskKeys.one(task.id), task);
-      return invalidateTasks(queryClient);
+      qc.setQueryData(taskKeys.one(task.id), task);
+      return Promise.all(
+        KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })),
+      );
     },
   });

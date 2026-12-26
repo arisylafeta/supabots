@@ -1,13 +1,13 @@
 import { queryOptions } from "@tanstack/react-query";
+import {
+  getReviewerGuidance,
+  getReviewerGuidanceReplaySample,
+} from "@/lib/api/domains/enterprise";
 import type {
   ReviewerGuidanceReplay,
   ReviewerGuidanceReplayRow,
   ReviewerGuidanceReplaySample,
-} from "@/lib/api/generated/model";
-import {
-  getReviewerGuidance,
-  getReviewerGuidanceReplaySample,
-} from "@/lib/api/generated/reviewer-guidance/reviewer-guidance";
+} from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 
 /**

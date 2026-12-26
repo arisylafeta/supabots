@@ -198,6 +198,7 @@ describe("authentication availability", () => {
       }),
       {
         handler: () => new Response("mounted", { status: 204 }),
+        api: { getSession: async () => null },
       },
     );
 

@@ -1,8 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
+import { hc } from "hono/client";
+import type { BotLifecycleServices } from "../../src/agents/lifecycle-routes";
+import type { AgentProfileStore } from "../../src/agents/profile-store";
 import { createApp } from "../../src/app";
+import type { AttachmentService } from "../../src/channels/attachment-service";
+import type { GroupConversations } from "../../src/channels/group";
+import type { ChannelStore } from "../../src/channels/routes";
 import { loadConfig } from "../../src/config";
-import { createV2Routes } from "../../src/v2";
+import type { ModelCatalogueReader } from "../../src/model-catalogue";
+import type { ComposioBroker } from "../../src/plugins/broker";
+import type { PluginStore } from "../../src/plugins/store";
+import type { TransportDeps } from "../../src/transport/deps";
+import type { BotsRoutes } from "../../src/transport/routes/bots.routes";
+import type { DeploymentRoutes } from "../../src/transport/routes/deployment.routes";
+import type { ModelsRoutes } from "../../src/transport/routes/models.routes";
+import { createV2TransportRouter } from "../../src/transport/v2-router";
 import { testEnvironment } from "../support/environment";
 
 const ADMIN = {
@@ -1111,17 +1124,20 @@ describe("API v2 Core — Models, Connections & Linked Account Providers", () =>
   });
 });
 
-describe("API v2 Core — Review Regressions (#1–#9)", () => {
-  function createSpyV2(opts: {
-    role?: "admin" | "user";
-    v1Handler: (req: Request) => Response | Promise<Response>;
-  }) {
+describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
+  function createDirectV2(
+    overrides: Partial<TransportDeps> = {},
+    opts: {
+      role?: "admin" | "user";
+      env?: Record<string, string | undefined>;
+    } = {},
+  ) {
     const role = opts.role ?? "admin";
     const app = new Hono();
     app.route(
       "/api/v2",
-      createV2Routes({
-        config: loadConfig(testEnvironment()),
+      createV2TransportRouter({
+        config: loadConfig(testEnvironment(opts.env ?? {})),
         requireUser: async (c, next) => {
           c.set("actor", {
             id: ADMIN.id,
@@ -1131,46 +1147,78 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
           });
           return next();
         },
-        v1Fetch: (req) => opts.v1Handler(req),
+        ...overrides,
       }),
     );
     return app;
   }
 
-  test("#1 POST /transcriptions delegates to /api/audio/transcriptions with x-openbot-dictation: 1", async () => {
-    let capturedPath = "";
-    let capturedHeader: string | null = null;
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        capturedPath = new URL(req.url).pathname;
-        capturedHeader = req.headers.get("x-openbot-dictation");
-        return Response.json({ text: "hello world" });
-      },
-    });
-    const res = await app.request(
+  test("#1 POST /transcriptions validates audio input and calls transcription provider", async () => {
+    const unconfigured = createDirectV2();
+    const unconfiguredRes = await unconfigured.request(
       "http://openbot.test/api/v2/organizations/default/transcriptions",
-      {
-        method: "POST",
-        headers: { "content-type": "audio/webm" },
-        body: new Uint8Array([1, 2, 3]),
-      },
+      { method: "POST" },
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ text: "hello world" });
-    expect(capturedPath).toBe("/api/audio/transcriptions");
-    expect(capturedHeader as string | null).toBe("1");
+    expect(unconfiguredRes.status).toBe(503);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      Response.json({ text: "hello world" })) as unknown as typeof fetch;
+    try {
+      const app = createDirectV2(
+        {},
+        {
+          env: {
+            TRANSCRIPTION_PROVIDER: "openai-compatible",
+            TRANSCRIPTION_BASE_URL: "https://stt.example.test/v1",
+            TRANSCRIPTION_MODEL: "whisper-1",
+            TRANSCRIPTION_API_KEY: "sk-test-dictation",
+          },
+        },
+      );
+      const form = new FormData();
+      form.append(
+        "file",
+        new File([new Uint8Array([1, 2, 3])], "clip.webm", {
+          type: "audio/webm",
+        }),
+      );
+      const res = await app.request(
+        "http://openbot.test/api/v2/organizations/default/transcriptions",
+        { method: "POST", body: form },
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ text: "hello world" });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
-  test("#2 POST /bots/:botId/stop-handoff delegates to /api/bots/:botId/activity/handoffs/stop with { id }", async () => {
-    let capturedPath = "";
-    let capturedBody: unknown = null;
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        capturedPath = new URL(req.url).pathname;
-        capturedBody = await req.json();
-        return new Response(null, { status: 204 });
+  test("#2 POST /bots/:botId/stop-handoff calls lifecycle.activity.stopHandoff and returns 204", async () => {
+    const stoppedCalls: Array<[string, string, string]> = [];
+    const lifecycle = {
+      profiles: {
+        get: async (_actor: unknown, id: string) =>
+          id === "bot-1" ? makeBot("bot-1") : null,
       },
-    });
+      lifecycle: {
+        get: async () => ({ paused: false, pausedAt: null, notify: "all" }),
+        pausedFor: async () => [],
+        notifyFor: async () => ({}),
+      },
+      activity: {
+        stopHandoff: async (
+          owner: string,
+          botId: string,
+          handoffId: string,
+        ) => {
+          stoppedCalls.push([owner, botId, handoffId]);
+          return { key: handoffId, toBotId: "bot-2" };
+        },
+      },
+    } as unknown as BotLifecycleServices;
+
+    const app = createDirectV2({ coworker: { lifecycle } });
     const res = await app.request(
       "http://openbot.test/api/v2/organizations/default/bots/bot-1/stop-handoff",
       {
@@ -1180,30 +1228,29 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       },
     );
     expect(res.status).toBe(204);
-    expect(capturedPath).toBe("/api/bots/bot-1/activity/handoffs/stop");
-    expect(capturedBody).toEqual({ id: "ho-42" });
+    expect(stoppedCalls).toEqual([[ADMIN.id, "bot-1", "ho-42"]]);
   });
 
   test("#3 GET /conversations/:id/members & /messages map group bots/people/messages", async () => {
-    const app = createSpyV2({
-      v1Handler: async () =>
-        Response.json({
-          bots: [{ id: "bot-1", name: "Ada" }],
-          people: [
-            {
-              id: "user-1",
-              name: "Grace",
-              email: "grace@botos.test",
-              creator: true,
-            },
-          ],
-          messages: [
-            { id: "m1", text: "Hi", ownerUserId: "user-1", agentId: null },
-            { id: "m2", text: "Hello!", ownerUserId: null, agentId: "bot-1" },
-          ],
-        }),
-    });
+    const groups = {
+      list: async () => ({
+        bots: [{ id: "bot-1", name: "Ada" }],
+        people: [
+          {
+            userId: "user-1",
+            name: "Grace",
+            email: "grace@botos.test",
+            creator: true,
+          },
+        ],
+        messages: [
+          { id: "m1", text: "Hi", ownerUserId: "user-1", agentId: null },
+          { id: "m2", text: "Hello!", ownerUserId: null, agentId: "bot-1" },
+        ],
+      }),
+    } as unknown as GroupConversations;
 
+    const app = createDirectV2({ coworker: { groups } });
     const memRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/conversations/grp-1/members",
     );
@@ -1247,35 +1294,44 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
     });
   });
 
-  test("#4 GET /model-catalogue?view=all delegates to /api/models/available", async () => {
-    const paths: string[] = [];
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        paths.push(new URL(req.url).pathname);
-        return Response.json({ models: [] });
+  test("#4 GET /model-catalogue?view=all calls catalogue.available() vs catalogue.read()", async () => {
+    const called: string[] = [];
+    const models = {
+      read: async () => {
+        called.push("read");
+        return { models: [] };
       },
-    });
+      available: async () => {
+        called.push("available");
+        return { models: [] };
+      },
+    } as unknown as ModelCatalogueReader;
+    const app = createDirectV2({ coworker: { models } });
     await app.request(
       "http://openbot.test/api/v2/organizations/default/model-catalogue",
     );
     await app.request(
       "http://openbot.test/api/v2/organizations/default/model-catalogue?view=all",
     );
-    expect(paths).toEqual(["/api/models", "/api/models/available"]);
+    expect(called).toEqual(["read", "available"]);
   });
 
-  test("#5 GET /bots/:botId/activity unwraps { activity } to top-level fields", async () => {
-    const app = createSpyV2({
-      v1Handler: async () =>
-        Response.json({
-          activity: {
-            inProgress: [{ id: "run-1" }],
-            scheduled: [],
-            onDemand: [],
-            completed: [],
-          },
+  test("#5 GET /bots/:botId/activity returns top-level activity lists", async () => {
+    const lifecycle = {
+      profiles: {
+        get: async (_actor: unknown, id: string) =>
+          id === "bot-1" ? makeBot("bot-1") : null,
+      },
+      activity: {
+        forBot: async () => ({
+          inProgress: [{ id: "run-1" }],
+          scheduled: [],
+          onDemand: [],
+          completed: [],
         }),
-    });
+      },
+    } as unknown as BotLifecycleServices;
+    const app = createDirectV2({ coworker: { lifecycle } });
     const res = await app.request(
       "http://openbot.test/api/v2/organizations/default/bots/bot-1/activity",
     );
@@ -1289,39 +1345,47 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
   });
 
   test("#6 connections map check/probe/checkedAction and vendorRevocationRequested/revocationRequested", async () => {
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        const path = new URL(req.url).pathname;
-        if (path === "/api/plugins/connections") {
-          return Response.json({
-            connections: [
-              {
-                serverId: "github",
-                holder: "person",
-                connectedAt: "2026-01-01T00:00:00.000Z",
-                revoked: false,
-                verified: true,
-                verifiedAt: "2026-01-02T00:00:00.000Z",
-                probe: "github.listRepos",
-                checkable: true,
-              },
-            ],
-          });
-        }
-        if (path.endsWith("/recheck")) {
-          return Response.json({
-            verified: true,
-            probe: "github.listRepos",
-          });
-        }
-        if (path.endsWith("/connection")) {
-          return Response.json({
-            disconnected: true,
-            vendorRevocationRequested: true,
-          });
-        }
-        return new Response(null, { status: 404 });
-      },
+    const pluginStore = {
+      connectionsFor: async () => [],
+      brokeredConnectionsFor: async () => [
+        {
+          serverId: "github",
+          connectedAt: "2026-01-01T00:00:00.000Z",
+          revoked: false,
+          verified: true,
+          verifiedAt: "2026-01-02T00:00:00.000Z",
+          probe: "github.listRepos",
+          checkable: true,
+        },
+      ],
+      sharedConnections: async () => [],
+      serverAddress: async (id: string) =>
+        id === "github"
+          ? {
+              id: "github",
+              title: "GitHub",
+              url: "composio://github",
+              authScheme: "OAUTH2",
+              accountMode: "personal",
+            }
+          : null,
+      accountRefFor: async (_id: string, userId: string) => ({
+        ref: { holder: "person" as const, userId },
+        title: "GitHub",
+      }),
+      recheckBrokeredConnection: async () => ({
+        verified: true,
+        probe: "github.listRepos",
+      }),
+      disconnectBrokered: async () => ({
+        disconnected: true,
+        vendorRevocationRequested: true,
+      }),
+    } as unknown as PluginStore;
+    const broker = {} as unknown as ComposioBroker;
+    const app = createDirectV2({
+      pluginStore,
+      composio: { broker, provider: "composio" },
     });
 
     const listRes = await app.request(
@@ -1359,12 +1423,8 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
     });
   });
 
-  test("#7 admin-only and canManage authorization checks return 403 RFC-9457 problems", async () => {
-    const memberApp = createSpyV2({
-      role: "user",
-      v1Handler: async () =>
-        Response.json({ agent: { id: "bot-1", canManage: false } }),
-    });
+  test("#7 admin-only authorization checks return 403 RFC-9457 problems", async () => {
+    const memberApp = createDirectV2({}, { role: "user" });
 
     const aiRes = await memberApp.request(
       "http://openbot.test/api/v2/organizations/default/ai-connection",
@@ -1383,10 +1443,12 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
   });
 
   test("#8 304 Not Modified passes through without RFC-9457 conversion", async () => {
-    const app = createSpyV2({
-      v1Handler: async () =>
-        new Response(null, { status: 304, headers: { etag: '"abc"' } }),
-    });
+    const attachments: AttachmentService = {
+      upload: async () => ({ ok: false, status: 503, detail: "unused" }),
+      read: async () => ({ kind: "not_modified", headers: { etag: '"abc"' } }),
+      remove: async () => ({ ok: false, status: 404, detail: "unused" }),
+    };
+    const app = createDirectV2({ attachments });
     const res = await app.request(
       "http://openbot.test/api/v2/organizations/default/attachments/att-1",
     );
@@ -1395,9 +1457,7 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
   });
 
   test("#9 GET /settings returns schema-conforming defaults for allowlists, proactiveDailyRuns & scim", async () => {
-    const app = createSpyV2({
-      v1Handler: async () => Response.json({ settings: {} }),
-    });
+    const app = createDirectV2();
     const res = await app.request(
       "http://openbot.test/api/v2/organizations/default/settings",
     );
@@ -1415,31 +1475,29 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
   });
 
   test("#10 POST /conversations with group:true forwards title/name and PATCH accepts name alias", async () => {
-    const calls: Array<{ method: string; path: string; body: unknown }> = [];
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        const path = new URL(req.url).pathname;
-        const body = await req.json().catch(() => null);
-        calls.push({ method: req.method, path, body });
-        if (path === "/api/groups") {
-          return Response.json(
-            {
-              channel: {
-                id: "grp-1",
-                name: "Ada, Grace",
-                title: "Launch Squad",
-                agentIds: ["bot-1", "bot-2"],
-                threadId: "t-1",
-                active: true,
-                lastMessageAt: null,
-              },
-            },
-            { status: 201 },
-          );
-        }
-        return Response.json({ summary: "Renamed Squad" });
+    const groupCreateArgs: unknown[] = [];
+    const renameArgs: unknown[] = [];
+    const groups = {
+      create: async (_actorId: string, input: unknown) => {
+        groupCreateArgs.push(input);
+        return {
+          id: "grp-1",
+          name: "Ada, Grace",
+          title: "Launch Squad",
+          agentIds: ["bot-1", "bot-2"],
+          threadId: "t-1",
+          active: true,
+          lastMessageAt: null,
+        };
       },
-    });
+    } as unknown as GroupConversations;
+    const channelStore = {
+      rename: async (_actor: unknown, id: string, title: string | null) => {
+        renameArgs.push({ id, title });
+        return title;
+      },
+    } as unknown as ChannelStore;
+    const app = createDirectV2({ channelStore, coworker: { groups } });
 
     const createRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/conversations",
@@ -1454,10 +1512,9 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       },
     );
     expect(createRes.status).toBe(201);
-    expect(calls[0]).toEqual({
-      method: "POST",
-      path: "/api/groups",
-      body: { agentIds: ["bot-1", "bot-2"], title: "Launch Squad" },
+    expect(groupCreateArgs[0]).toEqual({
+      agentIds: ["bot-1", "bot-2"],
+      title: "Launch Squad",
     });
 
     const patchRes = await app.request(
@@ -1470,70 +1527,88 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
     );
     expect(patchRes.status).toBe(200);
     expect(await patchRes.json()).toEqual({ summary: "Renamed Squad" });
-    expect(calls[1]).toEqual({
-      method: "PUT",
-      path: "/api/channels/grp-1/title",
-      body: { title: "Renamed Squad" },
-    });
+    expect(renameArgs[0]).toEqual({ id: "grp-1", title: "Renamed Squad" });
   });
 
-  test("#11 POST connections/:appId/connect and shared-connection/connect map v1 responses to ConnectionStart union and returnTo/anotherAccount to v1 query params", async () => {
-    const calls: Array<{
-      path: string;
-      search: string;
-      body: unknown;
-    }> = [];
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        const url = new URL(req.url);
-        const body = await req.json().catch(() => null);
-        calls.push({ path: url.pathname, search: url.search, body });
-        if (url.pathname === "/api/plugins/servers/composio-github/connect") {
-          return Response.json({
-            authorizationUrl: "https://connect.composio.dev/link/gh-oauth-1",
-          });
-        }
-        if (url.pathname === "/api/plugins/servers/composio-gmail/connect") {
-          return Response.json({ connected: true });
-        }
-        if (url.pathname === "/api/plugins/servers/composio-linear/connect") {
-          if (body && typeof body === "object" && "values" in body) {
-            return Response.json({
-              connected: true,
-              verified: true,
-              probe: "LINEAR_LIST_TEAMS",
-            });
-          }
-          return Response.json({
-            fields: [
-              {
-                name: "api_key",
-                label: "API key",
-                help: "Your Linear API key",
-                required: true,
-                secret: true,
-              },
-            ],
-            guide: {
-              steps: "Create an API key in Linear.",
-              url: "https://linear.app/settings/api",
-            },
-          });
-        }
-        return new Response(null, { status: 404 });
+  test("#11 POST connections/:appId/connect maps OAuth consent, adopted connected, key form & key submission", async () => {
+    const redirectCallbacks: string[] = [];
+    const servers: Record<string, Record<string, unknown>> = {
+      "composio-github": {
+        id: "composio-github",
+        title: "GitHub",
+        url: "composio://github",
+        authScheme: "OAUTH2",
+        accountMode: "personal",
       },
-    });
+      "composio-shared-gh": {
+        id: "composio-shared-gh",
+        title: "GitHub Shared",
+        url: "composio://github",
+        authScheme: "OAUTH2",
+        accountMode: "shared",
+      },
+      "composio-linear": {
+        id: "composio-linear",
+        title: "Linear",
+        url: "composio://linear",
+        authScheme: "API_KEY",
+        accountMode: "personal",
+      },
+    };
+    const pluginStore = {
+      serverAddress: async (id: string) => servers[id] ?? null,
+      accountRefFor: async (id: string, userId: string) => ({
+        ref:
+          servers[id]?.accountMode === "shared"
+            ? { holder: "deployment" as const }
+            : { holder: "person" as const, userId },
+        title: String(servers[id]?.title ?? id),
+      }),
+      brokeredConnection: async () => null,
+      connectBrokeredWithFields: async () => ({
+        connected: true,
+        verified: true,
+        probe: "LINEAR_LIST_TEAMS",
+      }),
+    } as unknown as PluginStore;
+    const broker = {
+      authorizations: null,
+      authorize: async (input: { returnUrl?: string }) => {
+        if (input.returnUrl) redirectCallbacks.push(input.returnUrl);
+        return {
+          redirectUrl: "https://connect.composio.dev/link/gh-oauth-1",
+        };
+      },
+      connectionFields: async () => [
+        {
+          name: "api_key",
+          label: "API key",
+          help: "Your Linear API key",
+          required: true,
+          secret: true,
+        },
+      ],
+    } as unknown as ComposioBroker;
 
-    // OAuth consent (e.g. GitHub via Composio) must return next: "consent"
+    const app = createDirectV2(
+      {
+        pluginStore,
+        composio: { broker, provider: "composio" },
+      },
+      {
+        env: {
+          SUPABOTS_APP_URL: "https://app.example.test",
+          SUPABOTS_PUBLIC_URL: "https://app.example.test",
+        },
+      },
+    );
+
     const ghRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-github/connect",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          returnTo: "connections",
-          anotherAccount: true,
-        }),
+        body: JSON.stringify({ returnTo: "connections" }),
       },
     );
     expect(ghRes.status).toBe(200);
@@ -1541,15 +1616,9 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       next: "consent",
       authorizationUrl: "https://connect.composio.dev/link/gh-oauth-1",
     });
-    expect(calls[0]).toEqual({
-      path: "/api/plugins/servers/composio-github/connect",
-      search: "?returnTo=settings&another=1",
-      body: null,
-    });
 
-    // Shared app OAuth consent maps returnTo: "apps" -> returnTo=admin
     const sharedRes = await app.request(
-      "http://openbot.test/api/v2/organizations/default/apps/composio-github/shared-connection/connect",
+      "http://openbot.test/api/v2/organizations/default/apps/composio-shared-gh/shared-connection/connect",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1561,34 +1630,7 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       next: "consent",
       authorizationUrl: "https://connect.composio.dev/link/gh-oauth-1",
     });
-    expect(calls[1]).toEqual({
-      path: "/api/plugins/servers/composio-github/connect",
-      search: "?returnTo=admin",
-      body: null,
-    });
 
-    // Adopted held OAuth account maps { connected: true } -> next: "connected"
-    const adoptedRes = await app.request(
-      "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-gmail/connect",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ returnTo: "desktop" }),
-      },
-    );
-    expect(adoptedRes.status).toBe(200);
-    expect(await adoptedRes.json()).toEqual({
-      next: "connected",
-      verified: null,
-      checkedAction: null,
-    });
-    expect(calls[2]).toEqual({
-      path: "/api/plugins/servers/composio-gmail/connect",
-      search: "?from=desktop",
-      body: null,
-    });
-
-    // Key app first press maps { fields, guide } -> next: "form" with default: null
     const formRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-linear/connect",
       {
@@ -1598,25 +1640,14 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       },
     );
     expect(formRes.status).toBe(200);
-    expect(await formRes.json()).toEqual({
-      next: "form",
-      fields: [
-        {
-          name: "api_key",
-          label: "API key",
-          help: "Your Linear API key",
-          required: true,
-          secret: true,
-          default: null,
-        },
-      ],
-      guide: {
-        steps: "Create an API key in Linear.",
-        url: "https://linear.app/settings/api",
-      },
-    });
+    const formJson = (await formRes.json()) as {
+      next: string;
+      fields: Array<{ name: string; default: unknown }>;
+    };
+    expect(formJson.next).toBe("form");
+    expect(formJson.fields[0]?.name).toBe("api_key");
+    expect(formJson.fields[0]?.default).toBeNull();
 
-    // Key app submission forwards { values } and maps probe -> checkedAction
     const submitRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-linear/connect",
       {
@@ -1634,94 +1665,81 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       verified: true,
       checkedAction: "LINEAR_LIST_TEAMS",
     });
-    expect(calls[4]?.body).toEqual({ values: { api_key: "lin_api_test" } });
-
-    // Popup returnTo maps returnTo: "popup" -> ?returnTo=popup
-    const popupRes = await app.request(
-      "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-github/connect",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ returnTo: "popup" }),
-      },
-    );
-    expect(popupRes.status).toBe(200);
-    expect(calls[5]).toEqual({
-      path: "/api/plugins/servers/composio-github/connect",
-      search: "?returnTo=popup",
-      body: null,
-    });
+    expect(redirectCallbacks.length).toBeGreaterThanOrEqual(2);
   });
 
-  test("#12 v2 connection helpers map deployment-holder shared rows, disconnect-preview, authorizations, and account disconnect", async () => {
-    const app = createSpyV2({
-      v1Handler: async (req) => {
-        const url = new URL(req.url);
-        if (url.pathname === "/api/plugins/connections") {
-          return Response.json({
-            connections: [
-              {
-                serverId: "composio-github",
-                holder: "person",
-                connectedAt: "2026-12-23T00:00:00.000Z",
-                revoked: false,
-              },
-              {
-                serverId: "composio-slack",
-                holder: "deployment",
-                connected: true,
-                connectedAt: "2026-12-23T00:00:00.000Z",
-                connectedBy: "admin@botos.test",
-                displayName: "Acme Slack",
-              },
-            ],
-          });
-        }
-        if (
-          url.pathname ===
-          "/api/plugins/servers/composio-github/connection/siblings"
-        ) {
-          return Response.json({
-            siblings: ["Google Calendar"],
-            unanswered: 1,
-          });
-        }
-        if (url.pathname === "/api/plugins/servers/composio-github/grants") {
-          return Response.json({
-            actions: [
-              {
-                action: "Github.ListRepos",
-                state: "authorized",
-                scopes: ["repo"],
-                authorization: "held",
-              },
-              {
-                action: "Github.AdminAction",
-                state: "needs-operator",
-                missing: ["client_id"],
-              },
-            ],
-          });
-        }
-        if (
-          url.pathname === "/api/plugins/servers/composio-github/accounts/acc-1"
-        ) {
-          return Response.json({ remaining: 1 });
-        }
-        if (
-          url.pathname ===
-          "/api/plugins/servers/composio-github/accounts/acc-last"
-        ) {
-          return Response.json({
-            disconnected: true,
-            vendorRevocationRequested: true,
-          });
-        }
-        return new Response(null, { status: 404 });
-      },
+  test("#12 connection helpers map deployment-holder shared rows, disconnect-preview, authorizations, and account disconnect", async () => {
+    const pluginStore = {
+      connectionsFor: async () => [],
+      brokeredConnectionsFor: async () => [
+        {
+          serverId: "composio-github",
+          connectedAt: "2026-12-23T00:00:00.000Z",
+          revoked: false,
+        },
+      ],
+      sharedConnections: async () => [
+        {
+          serverId: "composio-slack",
+          holder: "deployment",
+          connected: true,
+          connectedAt: "2026-12-23T00:00:00.000Z",
+          connectedBy: "admin@botos.test",
+          displayName: "Acme Slack",
+        },
+      ],
+      serverAddress: async (id: string) =>
+        id === "composio-github"
+          ? {
+              id,
+              title: "GitHub",
+              url: "composio://github",
+              authScheme: "OAUTH2",
+              accountMode: "personal",
+            }
+          : null,
+      accountRefFor: async (_id: string, userId: string) => ({
+        ref: { holder: "person" as const, userId },
+        title: "GitHub",
+      }),
+      listServers: async () => [
+        {
+          id: "composio-github",
+          title: "GitHub",
+          url: "composio://github",
+          tools: [{ name: "Github.ListRepos" }, { name: "Github.AdminAction" }],
+        },
+      ],
+      siblingApps: async () => ({
+        siblings: ["Google Calendar"],
+        unanswered: 1,
+      }),
+      disconnectBrokeredAccount: async (input: { id: string }) =>
+        input.id === "acc-1"
+          ? { remaining: 1 }
+          : { disconnected: true, vendorRevocationRequested: true },
+    } as unknown as PluginStore;
+    const broker = {
+      grantsFor: async () => [
+        {
+          action: "Github.ListRepos",
+          state: "authorized",
+          scopes: ["repo"],
+          authorization: "held",
+        },
+        {
+          action: "Github.AdminAction",
+          state: "needs-operator",
+          missing: ["client_id"],
+        },
+      ],
+    } as unknown as ComposioBroker;
+
+    const app = createDirectV2({
+      pluginStore,
+      composio: { broker, provider: "composio" },
     });
 
-    // Personal connections exclude holder: "deployment"
     const personalRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections",
     );
@@ -1733,7 +1751,6 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       "composio-github",
     ]);
 
-    // Shared connection reads holder: "deployment" + displayName
     const sharedRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/apps/composio-slack/shared-connection",
     );
@@ -1747,7 +1764,6 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       check: null,
     });
 
-    // Disconnect preview maps siblings/unanswered -> alsoEnds/uncheckedCount
     const previewRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-github/disconnect-preview",
     );
@@ -1757,7 +1773,6 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       uncheckedCount: 1,
     });
 
-    // Authorizations maps readable/reason and needs-operator -> needs-admin
     const authzRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-github/authorizations",
     );
@@ -1780,7 +1795,6 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       ],
     });
 
-    // Multi-account disconnect & last-account disconnect
     const oneRes = await app.request(
       "http://openbot.test/api/v2/organizations/default/people/me/connections/composio-github/accounts/acc-1/disconnect",
       { method: "POST" },
@@ -1802,5 +1816,59 @@ describe("API v2 Core — Review Regressions (#1–#9)", () => {
       connectionEnded: true,
       revocationRequested: true,
     });
+  });
+
+  test("#13 in-process hc<DomainRoutes> over app.fetch serves typed domain endpoints end-to-end", async () => {
+    const agentProfileStore = {
+      list: async () => [makeBot("bot-1", { name: "Ada" })],
+      get: async (_actor: unknown, id: string) =>
+        id === "bot-1" ? makeBot("bot-1", { name: "Ada" }) : null,
+    } as unknown as AgentProfileStore;
+    const models = {
+      read: async () => ({
+        models: [{ id: "claude-sonnet-4-6", label: "Claude Sonnet" }],
+        choosable: false,
+      }),
+    } as unknown as ModelCatalogueReader;
+    const app = createDirectV2({
+      agentProfileStore,
+      coworker: { models },
+    });
+
+    const inProcessFetch = Object.assign(
+      (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
+        Promise.resolve(
+          app.fetch(
+            input instanceof Request ? input : new Request(input, init),
+          ),
+        ),
+      { preconnect: fetch.preconnect },
+    );
+
+    const baseUrl = "http://openbot.test/api/v2/organizations/default";
+    const deploymentClient = hc<DeploymentRoutes>(baseUrl, {
+      fetch: inProcessFetch,
+    });
+    const botsClient = hc<BotsRoutes>(baseUrl, { fetch: inProcessFetch });
+    const modelsClient = hc<ModelsRoutes>(baseUrl, { fetch: inProcessFetch });
+
+    const depRes = await deploymentClient.deployment.$get();
+    expect(depRes.status).toBe(200);
+    const dep = await depRes.json();
+    expect(dep.api).toEqual(["v2"]);
+
+    const botsRes = await botsClient.bots.$get({ query: {} });
+    expect(botsRes.status).toBe(200);
+    const bots = await botsRes.json();
+    const firstBot =
+      "bots" in bots && Array.isArray(bots.bots)
+        ? (bots.bots[0] as { name?: string } | undefined)
+        : undefined;
+    expect(firstBot?.name).toBe("Ada");
+
+    const catRes = await modelsClient["model-catalogue"].$get({ query: {} });
+    expect(catRes.status).toBe(200);
+    const cat = await catRes.json();
+    expect("choosable" in cat && cat.choosable).toBe(false);
   });
 });

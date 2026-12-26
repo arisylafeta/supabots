@@ -81,7 +81,7 @@ function appWith(
   );
 
   return {
-    request: (path, init) => app.request(`http://openbot.test${path}`, init),
+    request: async (path, init) => app.request(`http://openbot.test${path}`, init),
     calls,
   };
 }

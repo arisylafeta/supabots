@@ -497,6 +497,7 @@ describe("CoworkerRoutingService", () => {
       kind: "ambiguous",
       names: ["Risk Analyst (id 5269736b)", "Risk Analyst (id 7269736b)"],
     });
+    if (result.kind !== "ambiguous") throw new Error("expected ambiguous");
     expect(new Set(result.names.map(normalizeCoworkerName)).size).toBe(
       result.names.length,
     );
@@ -591,6 +592,7 @@ describe("CoworkerRoutingService", () => {
       kind: "ambiguous",
       names: ["Risk Analyst (id e0a080)", "Risk Analyst (id e0a09a)"],
     });
+    if (result.kind !== "ambiguous") throw new Error("expected ambiguous");
     expect(new Set(result.names.map(normalizeCoworkerName)).size).toBe(
       result.names.length,
     );

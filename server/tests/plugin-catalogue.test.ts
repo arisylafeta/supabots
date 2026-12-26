@@ -92,7 +92,7 @@ describe("which servers this deployment will talk to", () => {
   test("the path is the catalogue's, never the caller's", () => {
     // An instance host offered for a vendor with a pinned host is ignored, not honoured: the host and
     // the path both come from the entry, so nothing a caller sends can reach another endpoint.
-    expect(resolveServerUrl("google-drive", "https://evil.test").url).toBe(
+    expect(resolveServerUrl("google-drive", "https://evil.test")?.url).toBe(
       "https://www.googleapis.com/drive/v3",
     );
   });

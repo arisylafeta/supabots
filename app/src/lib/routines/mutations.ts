@@ -3,11 +3,7 @@ import {
   createConversation,
   deleteConversation,
   updateConversation,
-} from "@/lib/api/generated/conversations/conversations";
-import type {
-  CreateRoutineRequest,
-  UpdateRoutineRequest,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/domains/conversations";
 import {
   createRoutine as createRoutineRequest,
   deleteRoutine,
@@ -15,8 +11,13 @@ import {
   resumeRoutine,
   runRoutine,
   updateRoutine,
-} from "@/lib/api/generated/routines/routines";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/work";
+import { invMut, once } from "@/lib/api/every-page";
+import type {
+  CreateRoutineRequest,
+  UpdateRoutineRequest,
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { ClientError } from "@/lib/client";
 import { createProactiveSetting, proactiveKeys } from "@/lib/proactive";
@@ -40,17 +41,7 @@ import { routineKeys } from "./queries";
 
 const FALLBACK = "That routine could not be changed.";
 
-function invalidateRoutines(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: routineKeys.all });
-}
-
 export type { RoutineInput } from "./types";
-
-/**
- * A fresh key for each write a person asks for. TanStack does not retry a mutation, so each attempt
- * is a new write; a retry of the same write would reuse its key.
- */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
 /** What a person reads when a routine could not be made and the server said nothing of its own. */
 const CREATE_FALLBACK = "Couldn't set up that routine. Try again.";
@@ -83,19 +74,16 @@ async function withConversation<T>(
   let started: string | null = null;
   if (conversationId === NEW_CONVERSATION) {
     started = (
-      await createConversation(
-        organizationId(),
-        { botIds: [botId] },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't start a conversation for this routine." },
-      )
+      await createConversation(organizationId(), { botIds: [botId] }, once(), {
+        fallback: "Couldn't start a conversation for this routine.",
+      })
     ).conversation.id;
     // Best effort: a conversation that keeps its default name still works.
     await updateConversation(
       organizationId(),
       started,
       { title: Array.from(name.trim()).slice(0, 60).join("") },
-      { "Idempotency-Key": idempotencyKey() },
+      once(),
       { fallback: "Couldn't name the conversation." },
     ).catch(() => undefined);
   }
@@ -114,13 +102,9 @@ async function withConversation<T>(
         "It may have been saved on the Routines page. Open it there to check before creating another one.",
       );
     if (started && !kept) {
-      await deleteConversation(
-        organizationId(),
-        started,
-        { "Idempotency-Key": idempotencyKey() },
-        undefined,
-        { fallback: "Couldn't remove the conversation." },
-      ).catch(() => undefined);
+      await deleteConversation(organizationId(), started, once(), undefined, {
+        fallback: "Couldn't remove the conversation.",
+      }).catch(() => undefined);
     }
     throw error;
   }
@@ -274,33 +258,27 @@ export function createFromPlanMutationOptions(queryClient: QueryClient) {
 }
 
 /** Switch one routine on or off. Immediate; there is no save. */
-export function setRoutineEnabledMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (variables: { id: string; enabled: boolean }) =>
-      (variables.enabled ? resumeRoutine : pauseRoutine)(
-        organizationId(),
-        variables.id,
-        once(),
-        { fallback: FALLBACK },
-      ),
-    onSuccess: () => invalidateRoutines(queryClient),
-  });
-}
+export const setRoutineEnabledMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [routineKeys.all], (v: { id: string; enabled: boolean }) =>
+    (v.enabled ? resumeRoutine : pauseRoutine)(organizationId(), v.id, once(), {
+      fallback: FALLBACK,
+    }),
+  );
 
 /**
  * Change a routine's name, what it does, its schedule or its time zone. Only the fields sent change.
  * The server says what it refused (a schedule too frequent, a time zone it doesn't know) in words a
  * person reads, which the dialog shows as they are.
  */
-export function updateRoutineMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (variables: { id: string; changes: UpdateRoutineRequest }) =>
-      updateRoutine(organizationId(), variables.id, variables.changes, once(), {
+export const updateRoutineMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [routineKeys.all],
+    (v: { id: string; changes: UpdateRoutineRequest }) =>
+      updateRoutine(organizationId(), v.id, v.changes, once(), {
         fallback: "Couldn't save your changes. Try again.",
       }).then((answer) => answer.routine),
-    onSuccess: () => invalidateRoutines(queryClient),
-  });
-}
+  );
 
 /** Every routine delete, so the routine's page can tell it was deleted from there. */
 export const deleteRoutineMutationKey = [...routineKeys.all, "delete"] as const;
@@ -331,12 +309,9 @@ export function deleteRoutineMutationOptions(queryClient: QueryClient) {
  * Run now — the Test button. This DOES REAL WORK: the Bot carries out the instruction in the
  * routine's channel exactly as a scheduled firing would. Refused for a paused routine.
  */
-export function runRoutineNowMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: (id: string) =>
-      runRoutine(organizationId(), id, once(), {
-        fallback: "That routine could not be started.",
-      }),
-    onSuccess: () => invalidateRoutines(queryClient),
-  });
-}
+export const runRoutineNowMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [routineKeys.all], (id: string) =>
+    runRoutine(organizationId(), id, once(), {
+      fallback: "That routine could not be started.",
+    }),
+  );

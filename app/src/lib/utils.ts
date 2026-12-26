@@ -1,11 +1,11 @@
 import { twMerge } from "tailwind-merge";
 
-// biome-ignore lint/suspicious/noExplicitAny: matches clsx ClassDictionary so Base UI state-callback className unions remain assignable
-export type ClassDictionary = Record<string, any>;
+export type ClassDictionary = Record<string, unknown>;
 export type ClassArray = ClassValue[];
 export type ClassValue =
   | ClassArray
   | ClassDictionary
+  | ((...args: never[]) => string | undefined)
   | string
   | number
   | bigint

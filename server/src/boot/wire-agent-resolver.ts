@@ -25,7 +25,7 @@ import {
 } from "../responsibilities/chat-tools";
 import { createTodoListTool } from "../runtime";
 import { createStartBotGoalTool } from "../runtime/goal-tool";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import type { BootBindings } from "./wire-bindings";
 import type { CoreServices } from "./wire-core";
 import type { GovernanceServices } from "./wire-governance";

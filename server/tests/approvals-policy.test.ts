@@ -1078,7 +1078,7 @@ describe("delegation is gated", () => {
       answer: (result) => result.text,
       privateShareToolRef: "openbot/private_share",
       refusalMarker: "REFUSED:",
-      personInitiator: { kind: "person", id: "" },
+      personInitiator: { kind: "person" },
     });
     const continued: { content: string; error?: string }[] = [];
     await service.resume("owner", request?.id as string, {

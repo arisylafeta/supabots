@@ -960,6 +960,7 @@ function directoryApp(
   const added: Array<{
     slug: string;
     title: string;
+    logo?: string | null;
     by: string;
     connection: BrokerConnection;
   }> = [];
@@ -1502,6 +1503,8 @@ const HELD_NOTION: HeldConnection = {
   scope: "read",
   connectedAt: "2026-01-01T00:00:00.000Z",
   revoked: false,
+  accountLabel: null,
+  canDisconnect: true,
 };
 
 /**
@@ -1902,8 +1905,12 @@ function brokeredApp(
      * the app out of and the title a refusal names. The whole server list is what they used to ask
      * for, and a stub that still answered one would be pretending they need more than they do.
      */
-    serverAddress: async (serverId: string) =>
-      rows.find((row) => row.id === serverId),
+    serverAddress: async (serverId: string) => {
+      const found = rows.find((row) => row.id === serverId);
+      return found
+        ? { ...found, accountMode: found.accountMode ?? null }
+        : undefined;
+    },
     listSkills: async () => [],
     /**
      * Whose account a row acts for, the same way the real one answers it: the actor's own for a

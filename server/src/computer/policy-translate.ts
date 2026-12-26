@@ -6,23 +6,10 @@ import {
   ModelNotConfiguredError,
 } from "../routing/model";
 
-export const TEXT_LIMIT = 1000;
-
 export class PolicyTranslationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "PolicyTranslationError";
-  }
-}
-
-export function objectIn(text: string): unknown {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end < start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
   }
 }
 

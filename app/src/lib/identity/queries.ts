@@ -2,22 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 import {
   listLinkedAccountProviders,
   listLinkedAccounts,
-} from "@/lib/api/generated/linked-accounts/linked-accounts";
+} from "@/lib/api/domains/models";
+import { allPages } from "@/lib/api/every-page";
+import type { LinkedAccount } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 
-export type LinkedAccount = {
-  id: string;
-  provider: "slack" | "github";
-  title: string;
-  handle: string | null;
-  /**
-   * `active` or `needs_reconnect`. The list can grow: a status this app doesn't know is read as
-   * nothing to fix.
-   */
-  status: string;
-  createdAt: string;
-};
+export type { LinkedAccount };
 
 export const identityKeys = {
   all: ["identity"] as const,
@@ -31,12 +22,7 @@ const PROVIDERS_FALLBACK = "Could not load the account types you can link";
 /** The API's code for "this deployment keeps no linked accounts at all". */
 export const LINKED_ACCOUNTS_UNAVAILABLE = "LINKED_ACCOUNTS_UNAVAILABLE";
 
-/**
- * Whether a refusal is the deployment saying it keeps no linked accounts: the API's 503 with
- * `LINKED_ACCOUNTS_UNAVAILABLE`. That is the feature being absent, not the server breaking, so it
- * reads as nothing to show and the section hides itself. Any other failure, a 503 from a proxy or the
- * platform included, is shown.
- */
+/** True only for the API's 503 with `LINKED_ACCOUNTS_UNAVAILABLE`. */
 export function linkedAccountsAbsent(error: unknown): boolean {
   return (
     error instanceof ClientError &&
@@ -45,29 +31,17 @@ export function linkedAccountsAbsent(error: unknown): boolean {
   );
 }
 
-/** Every page of the person's linked accounts. A handful at most, so the screen reads them all. */
-async function allLinks(signal?: AbortSignal): Promise<LinkedAccount[]> {
-  const links: LinkedAccount[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await listLinkedAccounts(
-      organizationId(),
-      "me",
-      { limit: 100, ...(cursor ? { cursor } : {}) },
-      { ...(signal ? { signal } : {}), fallback: LOAD_FALLBACK },
-    );
-    links.push(...page.linkedAccounts);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return links;
-}
-
 export function linkedAccountsQueryOptions() {
   return queryOptions({
     queryKey: identityKeys.links(),
     queryFn: async ({ signal }): Promise<LinkedAccount[]> => {
       try {
-        return await allLinks(signal);
+        return await allPages("linkedAccounts", (p) =>
+          listLinkedAccounts(organizationId(), "me", p, {
+            ...(signal ? { signal } : {}),
+            fallback: LOAD_FALLBACK,
+          }),
+        );
       } catch (error) {
         if (linkedAccountsAbsent(error)) return [];
         throw error;

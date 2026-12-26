@@ -243,13 +243,13 @@ describe("OpenAI gpt-image-1 adapter", () => {
 
   test("uses multipart FormData on /v1/images/edits for reference images", async () => {
     let seenUrl = "";
-    let seenForm: FormData | null = null;
+    const cap: { form: FormData | null } = { form: null };
 
     const adapter = createOpenAiImageAdapter({
       apiKey: "sk-test",
       fetchImpl: async (input, init) => {
         seenUrl = String(input);
-        seenForm = init?.body instanceof FormData ? init.body : null;
+        cap.form = init?.body instanceof FormData ? init.body : null;
         return jsonResponse({ data: [{ b64_json: SAMPLE_PNG_B64 }] });
       },
     });
@@ -263,10 +263,10 @@ describe("OpenAI gpt-image-1 adapter", () => {
     });
 
     expect(seenUrl).toBe("https://api.openai.com/v1/images/edits");
-    expect(seenForm).not.toBeNull();
-    expect(seenForm?.get("model")).toBe("gpt-image-1");
-    expect(seenForm?.get("response_format")).toBe("b64_json");
-    expect(seenForm?.getAll("image[]")).toHaveLength(2);
+    expect(cap.form).not.toBeNull();
+    expect(cap.form?.get("model")).toBe("gpt-image-1");
+    expect(cap.form?.get("response_format")).toBe("b64_json");
+    expect(cap.form?.getAll("image[]")).toHaveLength(2);
   });
 
   test("rejects URL-only responses", async () => {

@@ -131,6 +131,8 @@ describe("credential encryption", () => {
           revoked.push(id);
           return new Date("2026-08-13T12:00:00.000Z");
         },
+        isLive: async () => true,
+        findLiveByKey: async () => null,
       },
       auditStore: {
         insert: async (event: unknown) => {
@@ -183,6 +185,11 @@ describe("credential encryption", () => {
         revoke: async () => {
           throw new Error("revoke is not part of a failed rotation");
         },
+        updateSecret: async () => {
+          throw new Error("updateSecret is not part of a failed rotation");
+        },
+        isLive: async () => false,
+        findLiveByKey: async () => null,
       },
       auditStore: {
         insert: async (event: unknown) => {
@@ -716,6 +723,15 @@ describe("admin credential API", () => {
             revokedAt: null,
           },
         ],
+        create: async () => {
+          throw new Error("unused");
+        },
+        rotate: async () => {
+          throw new Error("unused");
+        },
+        revoke: async () => {
+          throw new Error("unused");
+        },
       },
     );
 

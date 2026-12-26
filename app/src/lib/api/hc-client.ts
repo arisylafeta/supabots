@@ -1,32 +1,32 @@
 /**
  * Strangler seam for Wave 4 (`A14`) domain-scoped Hono RPC (`hc<DomainRoutes>`) clients.
- *
- * Centralizes three cross-cutting browser transport invariants in one place so every domain client
- * behaves identically to `lib/client.ts` and `lib/api/request.ts`:
- * 1. Dynamic `x-supabots-org` header propagation read per request (never cached across org switches).
- * 2. Session cookies (`credentials: "include"`), `OpenBot-Client` header, reachability tracking,
- *    and client-version refusal detection.
- * 3. RFC-9457 Problem Details (`application/problem+json`) and legacy `{ error, code }` decoding
- *    into the app's canonical `ClientError`.
+ * Centralizes `x-supabots-org` propagation, session credentials/reachability, and RFC-9457 decoding.
  */
-
+import {
+  type ClientResponse,
+  hc,
+  type InferRequestType,
+  type InferResponseType,
+} from "hono/client";
 import { ClientError, withClientName } from "@/lib/client";
 import { noteRefusal } from "@/lib/client-version/refusal";
 import { noteAnswer, noteNoAnswer } from "@/lib/desktop/reachability";
 import { organizationId } from "@/lib/organizations/current";
+import { enc, type RequestHeaders } from "./hc-req";
+import type { ApiRequestOptions } from "./request";
 
-/** Canonical organization routing header sent on Wave 4 domain RPC requests. */
+export {
+  type ClientResponse,
+  hc,
+  type InferRequestType,
+  type InferResponseType,
+};
 export const SUPABOTS_ORG_HEADER = "x-supabots-org";
-
 export type FetchLike = (
   input: RequestInfo | URL,
   init?: RequestInit,
 ) => Promise<Response>;
-
-/**
- * RFC-9457 Problem Details payload (`application/problem+json`), plus legacy `{ error, code }`.
- */
-export interface ProblemDetails {
+export type ProblemDetails = {
   readonly type?: string;
   readonly title?: string;
   readonly status?: number;
@@ -35,119 +35,69 @@ export interface ProblemDetails {
   readonly code?: string;
   readonly error?: string;
   readonly [extension: string]: unknown;
-}
-
-export interface DomainClientOptions {
-  /** Underlying fetch implementation (defaults to `globalThis.fetch`). */
+};
+export type DomainClientOptions = {
   readonly fetch?: FetchLike;
-  /** Supplies the active organization id per request (defaults to `organizationId`). */
   readonly getOrganizationId?: () => string;
-  /** Extra headers evaluated per request and merged before caller-supplied headers. */
   readonly headers?: () => Record<string, string>;
-}
-
-export interface DomainRequestInit extends Omit<RequestInit, "body"> {
-  /** JSON-serializable payload (automatically sets `content-type: application/json`). */
+};
+export type DomainRequestInit = Omit<RequestInit, "body"> & {
   readonly json?: unknown;
-  /** Raw fetch body when not sending JSON. */
   readonly body?: BodyInit | null;
-  /** Fallback message shown if the server sends no RFC-9457 `detail`/`title` or legacy `error`. */
   readonly fallback?: string;
-}
-
-export interface HcClientInit {
+};
+export type HcClientInit = {
   readonly fetch: FetchLike;
   readonly headers: () => Record<string, string>;
-}
+};
+export type HcCallOpt =
+  | { headers?: Record<string, string>; init?: RequestInit }
+  | undefined;
+export type HcQueryInput = Record<
+  string,
+  string | number | boolean | undefined
+>;
+type HcRes = { ok: boolean; status: number; json(): Promise<unknown> };
+type HcOkPayload<R> =
+  R extends ClientResponse<infer T, 200 | 201 | 202, "json"> ? T : never;
+type HcUnwrap<R> = [HcOkPayload<R>] extends [never]
+  ? undefined
+  : HcOkPayload<R>;
 
-export interface DomainClient {
-  readonly basePath: string;
-  readonly fetch: FetchLike;
-  readonly headers: () => Record<string, string>;
-  request(path: string, init?: DomainRequestInit): Promise<Response>;
-  json<T>(path: string, init?: DomainRequestInit): Promise<T>;
-}
+const str = (v: unknown) =>
+  typeof v === "string" && v.trim() ? v.trim() : undefined;
+const normH = (h?: RequestInit["headers"]): Record<string, string> =>
+  h ? Object.fromEntries(new Headers(h).entries()) : {};
 
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : undefined;
-}
+export const parseProblemDetails = (value: unknown): ProblemDetails | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as ProblemDetails)
+    : null;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Parses an unknown decoded JSON value into an RFC-9457 `ProblemDetails` record, or `null` when
- * the payload is not a JSON object.
- */
-export function parseProblemDetails(value: unknown): ProblemDetails | null {
-  if (!isPlainRecord(value)) return null;
-  return {
-    ...value,
-    ...(typeof value.type === "string" ? { type: value.type } : {}),
-    ...(typeof value.title === "string" ? { title: value.title } : {}),
-    ...(typeof value.status === "number" ? { status: value.status } : {}),
-    ...(typeof value.detail === "string" ? { detail: value.detail } : {}),
-    ...(typeof value.instance === "string" ? { instance: value.instance } : {}),
-    ...(typeof value.code === "string" ? { code: value.code } : {}),
-    ...(typeof value.error === "string" ? { error: value.error } : {}),
-  };
-}
-
-/**
- * Decodes a non-OK HTTP response into `ClientError`, preferring RFC-9457 `detail`, then legacy
- * `error`, then RFC-9457 `title`, then the caller's `fallback`.
- */
 export async function decodeProblemDetails(
-  response: Response,
+  response: Pick<Response, "status" | "json">,
   fallback?: string,
 ): Promise<ClientError> {
-  const raw: unknown = await response.json().catch(() => null);
-  const problem = parseProblemDetails(raw);
-  const message =
-    nonEmptyString(problem?.detail) ??
-    nonEmptyString(problem?.error) ??
-    nonEmptyString(problem?.title) ??
-    fallback ??
-    "That request failed.";
-  const code = nonEmptyString(problem?.code);
-  return new ClientError(message, response.status, code, problem ?? undefined);
+  const p = parseProblemDetails(await response.json().catch(() => null));
+  return new ClientError(
+    str(p?.detail) ??
+      str(p?.error) ??
+      str(p?.title) ??
+      fallback ??
+      "That request failed.",
+    response.status,
+    str(p?.code),
+    p ?? undefined,
+  );
 }
 
-function mergeRequestHeaders(
-  defaults: Record<string, string>,
-  callerHeaders?: HeadersInit,
-): Headers {
-  const merged = new Headers();
-  for (const [key, value] of Object.entries(defaults)) {
-    merged.set(key, value);
-  }
-  if (callerHeaders) {
-    const incoming = new Headers(callerHeaders);
-    incoming.forEach((value, key) => {
-      merged.set(key, value);
-    });
-  }
-  const named = withClientName(merged);
-  return named instanceof Headers ? named : new Headers(named);
-}
+const joinBasePath = (basePath: string, path: string): string => {
+  if (/^https?:\/\//.test(path) || !basePath) return path;
+  const base = basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
+  return !path ? base : `${base}${path.startsWith("/") ? path : `/${path}`}`;
+};
 
-function joinBasePath(basePath: string, path: string): string {
-  if (/^https?:\/\//.test(path)) return path;
-  if (!basePath) return path;
-  const trimmedBase = basePath.endsWith("/") ? basePath.slice(0, -1) : basePath;
-  if (!path) return trimmedBase;
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${trimmedBase}${normalizedPath}`;
-}
-
-/**
- * Canonical browser `fetch` wrapper for domain RPC clients: attaches `credentials: "include"`,
- * `OpenBot-Client`, reachability tracking, and 400 client-version refusal detection.
- */
-export async function clientFetch(
+async function clientFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
   transport: FetchLike = globalThis.fetch,
@@ -169,99 +119,221 @@ export async function clientFetch(
   return response;
 }
 
-/**
- * Creates the per-request header supplier and fetch wrapper shared by `createDomainClient` and
- * Wave 4 `hc<DomainRoutes>(basePath, createHcClientInit(options))`.
- */
-export function createHcClientInit(
-  options: DomainClientOptions = {},
-): HcClientInit {
+function createHcClientInit(options: DomainClientOptions = {}): HcClientInit {
   const transport = options.fetch ?? globalThis.fetch;
   const getOrg = options.getOrganizationId ?? organizationId;
-  const extraHeaders = options.headers;
-
   const headers = (): Record<string, string> => ({
-    ...(extraHeaders ? extraHeaders() : {}),
+    ...(options.headers ? options.headers() : {}),
     [SUPABOTS_ORG_HEADER]: getOrg(),
   });
-
-  const wrappedFetch: FetchLike = (input, init) => {
-    const mergedHeaders = mergeRequestHeaders(headers(), init?.headers);
-    return clientFetch(input, { ...init, headers: mergedHeaders }, transport);
+  return {
+    headers,
+    fetch: (input, init) => {
+      const merged = new Headers(headers());
+      if (init?.headers)
+        for (const [k, v] of new Headers(init.headers)) merged.set(k, v);
+      const named = withClientName(merged);
+      return clientFetch(
+        input,
+        {
+          ...init,
+          headers: named instanceof Headers ? named : new Headers(named),
+        },
+        transport,
+      );
+    },
   };
-
-  return { fetch: wrappedFetch, headers };
 }
 
-/**
- * Adapter factory ready for Wave 4 (`A14`) Hono `hc<DomainRoutes>` cutover:
- * `createDomainClientWith("/api/bots", (base, init) => hc<BotsRoutes>(base, init))`.
- */
-export function createDomainClientWith<TClient>(
+export const createDomainClientWith = <TClient>(
   basePath: string,
   factory: (basePath: string, init: HcClientInit) => TClient,
   options: DomainClientOptions = {},
-): TClient {
-  return factory(basePath, createHcClientInit(options));
-}
+): TClient => factory(basePath, createHcClientInit(options));
 
-/**
- * Creates a lightweight domain HTTP client that propagates `x-supabots-org` on every request and
- * decodes RFC-9457 errors into `ClientError`.
- */
 export function createDomainClient(
   basePath = "",
   options: DomainClientOptions = {},
-): DomainClient {
+) {
   const { fetch: domainFetch, headers } = createHcClientInit(options);
-
-  async function request(
-    path: string,
-    init: DomainRequestInit = {},
-  ): Promise<Response> {
+  async function request(path: string, init: DomainRequestInit = {}) {
     const { json, fallback, body, headers: callerHeaders, ...rest } = init;
     const finalHeaders = new Headers(callerHeaders);
     let serializedBody = body;
     if (json !== undefined) {
-      if (!finalHeaders.has("content-type")) {
+      if (!finalHeaders.has("content-type"))
         finalHeaders.set("content-type", "application/json");
-      }
       serializedBody = JSON.stringify(json);
     }
-    const response = await domainFetch(joinBasePath(basePath, path), {
+    const res = await domainFetch(joinBasePath(basePath, path), {
       ...rest,
       headers: finalHeaders,
       body: serializedBody,
     });
-    if (!response.ok) {
-      throw await decodeProblemDetails(response, fallback);
-    }
-    return response;
+    if (!res.ok) throw await decodeProblemDetails(res, fallback);
+    return res;
   }
-
-  async function json<T>(
-    path: string,
-    init: DomainRequestInit = {},
-  ): Promise<T> {
-    const response = await request(path, init);
-    if (response.status === 204) {
-      return undefined as T;
-    }
+  async function json<T>(path: string, init: DomainRequestInit = {}) {
+    const res = await request(path, init);
+    if (res.status === 204) return undefined as T;
     try {
-      return (await response.json()) as T;
+      return (await res.json()) as T;
     } catch {
       throw new ClientError(
         init.fallback ?? "That request failed.",
-        response.status,
+        res.status,
       );
     }
   }
+  return { basePath, fetch: domainFetch, headers, request, json };
+}
 
+export const meHc = <TClient>(
+  factory: (basePath: string, init: HcClientInit) => TClient,
+  options?: ApiRequestOptions,
+): TClient =>
+  factory("/api/v2/people/me", {
+    fetch: (input, init) => clientFetch(input, init),
+    headers: () => normH(options?.headers),
+  });
+
+export function hcCallOpts(
+  headers?: RequestHeaders,
+  options?: ApiRequestOptions,
+): HcCallOpt {
+  const clean = Object.fromEntries(
+    Object.entries(headers ?? {}).filter(
+      (e): e is [string, string] => e[1] !== undefined,
+    ),
+  );
+  const hasHdr = Object.keys(clean).length > 0;
+  if (!hasHdr && !options?.signal) return undefined;
   return {
-    basePath,
-    fetch: domainFetch,
-    headers,
-    request,
-    json,
+    ...(hasHdr ? { headers: clean } : {}),
+    ...(options?.signal ? { init: { signal: options.signal } } : {}),
   };
 }
+
+export const hcQuery = (params?: HcQueryInput): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(params ?? {})
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, String(v)]),
+  );
+
+export async function readHcAs<T>(
+  call: Promise<HcRes>,
+  fallback?: string,
+): Promise<T> {
+  const res = await call;
+  if (!res.ok) throw await decodeProblemDetails(res, fallback);
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+export const readHc = <R extends HcRes>(call: Promise<R>, fallback?: string) =>
+  readHcAs<HcUnwrap<R>>(call, fallback);
+
+/** Concise typed factory over `hc<DomainRoutes>` preserving end-to-end InferResponseType. */
+export function hcFactory<C>(make: (base: string, init: HcClientInit) => C) {
+  type O = ApiRequestOptions;
+  type H = RequestHeaders;
+  type Q = Record<string, string>;
+  const c = (org: string, o?: O) =>
+    createDomainClientWith(`/api/v2/organizations/${enc(org)}`, make, {
+      getOrganizationId: () => org,
+      headers: () => normH(o?.headers),
+    });
+  const call = <A extends unknown[], R extends HcRes>(
+    f: (x: C, ...a: A) => Promise<R>,
+  ) => {
+    const run = (org: string, o: O | undefined, ...a: A) =>
+      readHc(f(c(org, o), ...a), o?.fallback);
+    return run;
+  };
+  const callAs =
+    <T>() =>
+    <A extends unknown[]>(f: (x: C, ...a: A) => Promise<HcRes>) =>
+    (org: string, o: O | undefined, ...a: A) =>
+      readHcAs<T>(f(c(org, o), ...a), o?.fallback);
+  return {
+    g0:
+      <R extends HcRes>(f: (x: C) => Promise<R>) =>
+      (org: string, o?: O) =>
+        call(f)(org, o),
+    g1:
+      <R extends HcRes>(f: (x: C, a: string) => Promise<R>) =>
+      (org: string, a: string, o?: O) =>
+        call(f)(org, o, a),
+    g2:
+      <R extends HcRes>(f: (x: C, a: string, b: string) => Promise<R>) =>
+      (org: string, a: string, b: string, o?: O) =>
+        call(f)(org, o, a, b),
+    q0:
+      <R extends HcRes>(f: (x: C, q: Q) => Promise<R>) =>
+      (org: string, p?: HcQueryInput, o?: O) =>
+        call(f)(org, o, hcQuery(p)),
+    q1:
+      <R extends HcRes>(f: (x: C, a: string, q: Q) => Promise<R>) =>
+      (org: string, a: string, p?: HcQueryInput, o?: O) =>
+        call(f)(org, o, a, hcQuery(p)),
+    a0:
+      <R extends HcRes>(f: (x: C, h: HcCallOpt) => Promise<R>) =>
+      (org: string, h: H, o?: O) =>
+        call(f)(org, o, hcCallOpts(h, o)),
+    a1:
+      <R extends HcRes>(f: (x: C, a: string, h: HcCallOpt) => Promise<R>) =>
+      (org: string, a: string, h: H, o?: O) =>
+        call(f)(org, o, a, hcCallOpts(h, o)),
+    a2:
+      <R extends HcRes>(
+        f: (x: C, a: string, b: string, h: HcCallOpt) => Promise<R>,
+      ) =>
+      (org: string, a: string, b: string, h: H, o?: O) =>
+        call(f)(org, o, a, b, hcCallOpts(h, o)),
+    b0:
+      <B, R extends HcRes>(f: (x: C, body: B, h: HcCallOpt) => Promise<R>) =>
+      (org: string, body: B, h: H, o?: O) =>
+        call(f)(org, o, body, hcCallOpts(h, o)),
+    b1:
+      <B, R extends HcRes>(
+        f: (x: C, a: string, body: B, h: HcCallOpt) => Promise<R>,
+      ) =>
+      (org: string, a: string, body: B, h: H, o?: O) =>
+        call(f)(org, o, a, body, hcCallOpts(h, o)),
+    b2:
+      <B, R extends HcRes>(
+        f: (x: C, a: string, b: string, body: B, h: HcCallOpt) => Promise<R>,
+      ) =>
+      (org: string, a: string, b: string, body: B, h: H, o?: O) =>
+        call(f)(org, o, a, b, body, hcCallOpts(h, o)),
+    as1:
+      <T>(f: (x: C, a: string) => Promise<HcRes>) =>
+      (org: string, a: string, o?: O) =>
+        callAs<T>()(f)(org, o, a),
+    asQ0:
+      <T>(f: (x: C, q: Q) => Promise<HcRes>) =>
+      (org: string, p?: HcQueryInput, o?: O) =>
+        callAs<T>()(f)(org, o, hcQuery(p)),
+    asQ1:
+      <T>(f: (x: C, a: string, q: Q) => Promise<HcRes>) =>
+      (org: string, a: string, p?: HcQueryInput, o?: O) =>
+        callAs<T>()(f)(org, o, a, hcQuery(p)),
+    asA0:
+      <T>(f: (x: C, h: HcCallOpt) => Promise<HcRes>) =>
+      (org: string, h: H, o?: O) =>
+        callAs<T>()(f)(org, o, hcCallOpts(h, o)),
+    asA1:
+      <T>(f: (x: C, a: string, h: HcCallOpt) => Promise<HcRes>) =>
+      (org: string, a: string, h: H, o?: O) =>
+        callAs<T>()(f)(org, o, a, hcCallOpts(h, o)),
+    asB0:
+      <B, T>(f: (x: C, body: B, h: HcCallOpt) => Promise<HcRes>) =>
+      (org: string, body: B, h: H, o?: O) =>
+        callAs<T>()(f)(org, o, body, hcCallOpts(h, o)),
+    asB1:
+      <B, T>(f: (x: C, a: string, body: B, h: HcCallOpt) => Promise<HcRes>) =>
+      (org: string, a: string, body: B, h: H, o?: O) =>
+        callAs<T>()(f)(org, o, a, body, hcCallOpts(h, o)),
+  };
+}
+
+export * from "./hc-req";

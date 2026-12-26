@@ -10,9 +10,9 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useMemo } from "react";
-import type { Deployment } from "@/lib/api/generated/model";
-import { getDeployment } from "@/lib/api/generated/organization-settings/organization-settings";
-import { listOrganizations } from "@/lib/api/generated/organizations/organizations";
+import { getDeployment } from "@/lib/api/domains/org-settings";
+import { listOrganizations } from "@/lib/api/domains/organizations";
+import type { Deployment } from "@/lib/api/models";
 import { DEPLOYMENT_ORGANIZATION } from "@/lib/api/request";
 import { consumeBootPrefetch } from "@/lib/boot-prefetch";
 import {
@@ -23,61 +23,21 @@ import {
 import { ClientError } from "@/lib/client";
 import { currentOrganizationId } from "@/lib/organizations/current";
 
-/**
- * What this deployment can do, as the server is willing to say it.
- *
- * A projection, not the runtime. The API's `deployment` is readable before anybody has signed in,
- * so only fields somebody may know unauthenticated appear on it; the Intelligence contract and every
- * deployment secret stay on the server.
- */
-export type DeploymentCapabilities = {
-  /**
-   * Whether a Bot may answer with an interface it wrote itself.
-   *
-   * Read by the browser because the browser owns half of this capability: the SDK's provider is what
-   * offers the model the tool that generates one. A deployment that turned the server half off while
-   * the browser kept offering the tool would have Bots writing whole interfaces that nothing draws,
-   * so both halves read this one answer.
-   */
-  generativeUi: boolean;
-  /**
-   * Whether to show the banner offering help self-hosting OpenBot. A fork that runs OpenBot for its
-   * own organization turns it off with SUPABOTS_SELF_HOST_BANNER=false, and the server answers false
-   * for a deployment on a paid Intelligence plan.
-   */
-  selfHostBanner: boolean;
-  /**
-   * Whether this is somebody trying OpenBot on their own machine rather than an organization's
-   * deployment: single-user mode on the server, which only a local, unreachable install can be in.
-   */
-  localEvaluation: boolean;
-  /**
-   * Which product this is. `personal` is one person on their own machine, who is its admin, with
-   * what they use most of Admin under Settings too. A server from before the switch reads as `team`.
-   */
-  edition: "team" | "personal";
-  transcription?: boolean;
-  voice?: boolean;
-  /** Whether a Bot can run inside OpenBot, with no address of its own. */
-  builtInBots?: boolean;
-  /**
-   * Whether this OpenBot can give a Bot a computer of its own at all.
-   *
-   * Only where its computers are made one at a time (the supervisor, or a cluster's sandboxes).
-   * Whether the signed-in person may is a different question, answered by the "Isolated Bots"
-   * switch in `myCapabilitiesQueryOptions`.
-   */
-  isolatedBots?: boolean;
-  /**
-   * Whether this OpenBot has computers for Bots at all.
-   *
-   * Not `isolatedBots`: an OpenBot whose Bots share one computer has computers and gives no Bot one
-   * of its own. False only when the server says so. Without computers a Bot has no screen, terminal
-   * or sign-in to a website, and the server refuses every call about one, so a screen reads this
-   * and says so in place of asking.
-   */
-  botComputers?: boolean;
-};
+/** What this deployment can do, as the server is willing to say it (unauthenticated projection). */
+export type DeploymentCapabilities = Pick<
+  Deployment,
+  "generativeUi" | "selfHostBanner" | "localEvaluation" | "edition"
+> &
+  Partial<
+    Pick<
+      Deployment,
+      | "transcription"
+      | "voice"
+      | "builtInBots"
+      | "isolatedBots"
+      | "botComputers"
+    >
+  >;
 
 const inFlightDeployment = new Map<string, Promise<Deployment>>();
 

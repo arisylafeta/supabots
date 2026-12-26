@@ -230,8 +230,8 @@ export function startHttpServer(deps: {
     typeof (data as StreamData).upstream === "string";
 
   // Hono owns the socket's data once it has upgraded it; this hands its own back to it.
-  const asChannelSocket = (ws: { data: SocketData }) =>
-    ws as unknown as ChannelSocket;
+  const isChannelSocket = (ws: { data: SocketData }): ws is ChannelSocket =>
+    !isProxiedStream(ws.data);
 
   // Answered so a test can stop the server it started; the deployment keeps it for its whole life.
   return serve<SocketData>({
@@ -357,7 +357,7 @@ export function startHttpServer(deps: {
           );
         }
         if (server.upgrade(request, { data: { upstream } })) {
-          return undefined as unknown as Response;
+          return undefined;
         }
         return new Response("Expected a WebSocket upgrade.", { status: 400 });
       }
@@ -365,10 +365,11 @@ export function startHttpServer(deps: {
     },
     websocket: {
       open(ws) {
-        if (!isProxiedStream(ws.data)) {
-          channelSocket.open(asChannelSocket(ws));
+        if (isChannelSocket(ws)) {
+          channelSocket.open(ws);
           return;
         }
+        if (!isProxiedStream(ws.data)) return;
         const stream = ws.data;
         const inward = new WebSocket(stream.upstream);
         stream.inward = inward;
@@ -404,10 +405,11 @@ export function startHttpServer(deps: {
         if (isTerminalUpstream(stream.upstream)) carryTerminal(ws, inward);
       },
       message(ws, raw) {
-        if (!isProxiedStream(ws.data)) {
-          channelSocket.message(asChannelSocket(ws), raw);
+        if (isChannelSocket(ws)) {
+          channelSocket.message(ws, raw);
           return;
         }
+        if (!isProxiedStream(ws.data)) return;
         const stream = ws.data;
         const inward = stream.inward;
         const message = String(raw);
@@ -435,10 +437,11 @@ export function startHttpServer(deps: {
           sendHeldFrame(ws as typeof ws & { data: StreamData });
       },
       close(ws, code, reason) {
-        if (!isProxiedStream(ws.data)) {
-          channelSocket.close(asChannelSocket(ws), code, reason);
+        if (isChannelSocket(ws)) {
+          channelSocket.close(ws, code, reason);
           return;
         }
+        if (!isProxiedStream(ws.data)) return;
         clearTimeout(ws.data.heldRetry);
         ws.data.heldFrame = undefined;
         ws.data.inward?.close();

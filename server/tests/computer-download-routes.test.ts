@@ -29,10 +29,7 @@ function asActor(): MiddlewareHandler<{ Variables: AppVariables }> {
 
 function appFor(
   gateway: ComputerGateway,
-  canUseBot: (
-    actor: AuthenticatedActor,
-    botId: string,
-  ) => Promise<boolean> = async () => true,
+  canUseBot: Parameters<typeof createComputerRoutes>[3] = async () => true,
 ) {
   return createComputerRoutes(gateway, {} as PolicyStore, asActor(), canUseBot);
 }

@@ -147,14 +147,20 @@ export function createPageFrameStore(database: Database): PageFrameStore {
       // Batched like the audit sweep: one statement over ninety days of one Bot held its locks for 17s.
       let removed = 0;
       for (let batch = 0; batch < MAX_PURGE_BATCHES; batch += 1) {
-        const result = (await database.execute(sql`
+        const result: unknown = await database.execute(sql`
           delete from ${computerPageFrame} where ctid in (
             select ctid from ${computerPageFrame}
             where ${computerPageFrame.capturedAt} < now() - make_interval(secs => ${olderThanMs / 1000})
             limit ${PURGE_BATCH}
           )
-        `)) as unknown as { count?: number };
-        const count = result?.count ?? 0;
+        `);
+        const count =
+          typeof result === "object" &&
+          result !== null &&
+          "count" in result &&
+          typeof result.count === "number"
+            ? result.count
+            : 0;
         removed += count;
         if (count < PURGE_BATCH) break;
       }

@@ -32,7 +32,7 @@ import {
   StartCheckInItemResponse,
   UpdateCheckInResponse,
   UpdateGoalResponse,
-} from "../../../app/src/lib/api/generated/index.zod";
+} from "./support/schemas";
 import { RoutineNotFoundError } from "../../src/routines/store";
 import {
   ADMIN,

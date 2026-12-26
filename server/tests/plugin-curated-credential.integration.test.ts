@@ -42,6 +42,14 @@ const store = createPluginStore({
     revoke: async () => {
       throw new Error("this suite does not revoke credentials");
     },
+    updateSecret: async () => {
+      throw new Error("this suite does not update credentials");
+    },
+    rotate: async () => {
+      throw new Error("this suite does not rotate credentials");
+    },
+    isLive: async () => false,
+    findLiveByKey: async () => null,
   },
   encryptionKey: "x".repeat(44),
   policy: () => ({ mode: "enforce", deny: [], allow: ["true"] }),

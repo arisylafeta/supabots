@@ -3,8 +3,8 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
-import type { AppErrorSource } from "@/lib/api/generated/model";
-import { recordAppError } from "@/lib/api/generated/product-events/product-events";
+import { recordAppError } from "@/lib/api/domains/deliveries";
+import type { AppErrorSource } from "@/lib/api/models";
 import { idempotencyKey } from "@/lib/api/request";
 import { useDismissBootShell } from "@/lib/boot-shell";
 import { desktopShell } from "@/lib/desktop/shell";

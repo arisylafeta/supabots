@@ -4,7 +4,6 @@ import type {
   BackgroundAgent,
   BackgroundAgentBotGrant,
   BackgroundAgentSession,
-  BackgroundAgentSessionDetail,
   BackgroundAgentSessionsResponse,
   BackgroundAgentsListResponse,
   CreateBackgroundAgentInput,
@@ -18,20 +17,77 @@ import type {
 } from "./types";
 
 const BASE = "/api/background-agents";
+const HEADERS = { [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE };
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const enc = encodeURIComponent;
+const str = (o: Record<string, unknown>, k: string) =>
+  typeof o[k] === "string" ? o[k] : undefined;
 
-const MUTATION_HEADERS: Record<string, string> = {
-  [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-};
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+async function readErr(res: Response, fallback: string): Promise<string> {
+  const b = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return typeof b?.error === "string" ? b.error : fallback;
 }
 
-/**
- * Lists connected Background Agents (plus optional catalog & detected local binaries).
- * Gracefully returns empty lists if the backend returns 404 (feature flag off / pre-rollout)
- * or empty JSON payloads so the UI never hard-crashes.
- */
+async function tryJson(
+  url: string,
+  fallback: string,
+  init?: Parameters<typeof tryClient>[1],
+): Promise<{ missing: true } | { missing: false; data: unknown }> {
+  const res = await tryClient(url, init);
+  if (res.status === 404) return { missing: true };
+  if (!res.ok) throw new Error(await readErr(res, fallback));
+  return { missing: false, data: await res.json().catch(() => null) };
+}
+
+async function tryArr<T>(
+  url: string,
+  key: string,
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const res = await tryJson(url, fallback, { signal });
+  return !res.missing && isObj(res.data) && Array.isArray(res.data[key])
+    ? (res.data[key] as T[])
+    : [];
+}
+
+const isProbe = (v: unknown): v is DriverProbeResult =>
+  isObj(v) && typeof v.ok === "boolean";
+
+const unwrapProbe = (raw: unknown): DriverProbeResult =>
+  isObj(raw) && isProbe(raw.probe)
+    ? raw.probe
+    : isProbe(raw)
+      ? raw
+      : { ok: false, status: "error", error: "Unexpected probe response." };
+
+const mutate = (
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  fallback: string,
+  body?: unknown,
+) =>
+  client(path, {
+    method,
+    headers: HEADERS,
+    ...(body !== undefined ? { body } : {}),
+    fallback,
+  });
+
+const mutateJson = async <T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  fallback: string,
+  body?: unknown,
+  defaultVal?: T,
+): Promise<T> => {
+  const res = await mutate(method, path, fallback, body);
+  return (
+    defaultVal === undefined ? res.json() : res.json().catch(() => defaultVal)
+  ) as Promise<T>;
+};
+
 export async function listBackgroundAgents(
   options: {
     includeCatalog?: boolean;
@@ -39,31 +95,18 @@ export async function listBackgroundAgents(
     signal?: AbortSignal;
   } = {},
 ): Promise<BackgroundAgentsListResponse> {
-  const includes: string[] = [];
-  if (options.includeCatalog) includes.push("catalog");
-  if (options.includeDetected) includes.push("detected");
-  const query = includes.length > 0 ? `?include=${includes.join(",")}` : "";
-
-  const response = await tryClient(`${BASE}${query}`, {
-    signal: options.signal,
-  });
-  if (response.status === 404) {
+  const inc = [
+    options.includeCatalog && "catalog",
+    options.includeDetected && "detected",
+  ].filter(Boolean);
+  const res = await tryJson(
+    `${BASE}${inc.length ? `?include=${inc.join(",")}` : ""}`,
+    "Couldn't load your Background Agents.",
+    { signal: options.signal },
+  );
+  if (res.missing || !isObj(res.data))
     return { agents: [], catalog: [], detected: [] };
-  }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't load your Background Agents.",
-    );
-  }
-  const raw = (await response.json().catch(() => null)) as unknown;
-  if (!isObject(raw)) {
-    return { agents: [], catalog: [], detected: [] };
-  }
+  const raw = res.data;
   return {
     agents: Array.isArray(raw.agents) ? (raw.agents as BackgroundAgent[]) : [],
     catalog: Array.isArray(raw.catalog)
@@ -75,224 +118,115 @@ export async function listBackgroundAgents(
   };
 }
 
-export async function getBackgroundAgent(
-  id: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgent> {
-  return client<BackgroundAgent>(`${BASE}/${encodeURIComponent(id)}`, "agent", {
-    fallback: "Couldn't load that Background Agent.",
-    signal,
-  });
-}
-
 export async function createBackgroundAgent(
   input: CreateBackgroundAgentInput,
-): Promise<{
-  agent: BackgroundAgent;
-  callbackToken?: string | null;
-}> {
-  const response = await client(BASE, {
-    method: "POST",
-    headers: MUTATION_HEADERS,
-    body: input,
-    fallback: "Couldn't connect that Background Agent.",
-  });
-  const data = (await response.json()) as {
-    agent?: BackgroundAgent;
-    callbackToken?: string | null;
-  };
-  if (data.agent) {
-    return { agent: data.agent, callbackToken: data.callbackToken };
-  }
-  return { agent: data as unknown as BackgroundAgent };
+): Promise<{ agent: BackgroundAgent; callbackToken?: string | null }> {
+  const data = await mutateJson<
+    { agent: BackgroundAgent; callbackToken?: string | null } | BackgroundAgent
+  >("POST", BASE, "Couldn't connect that Background Agent.", input);
+  return "agent" in data
+    ? { agent: data.agent, callbackToken: data.callbackToken }
+    : { agent: data };
 }
 
-export async function updateBackgroundAgent(
+export const updateBackgroundAgent = (
   id: string,
   input: UpdateBackgroundAgentInput,
-): Promise<BackgroundAgent> {
-  return client<BackgroundAgent>(`${BASE}/${encodeURIComponent(id)}`, "agent", {
+): Promise<BackgroundAgent> =>
+  client<BackgroundAgent>(`${BASE}/${enc(id)}`, "agent", {
     method: "PATCH",
-    headers: MUTATION_HEADERS,
+    headers: HEADERS,
     body: input,
     fallback: "Couldn't update that Background Agent.",
   });
-}
 
 export async function deleteBackgroundAgent(
   id: string,
 ): Promise<{ deleted: boolean; id: string }> {
-  const response = await client(`${BASE}/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers: MUTATION_HEADERS,
-    fallback: "Couldn't disconnect that Background Agent.",
-  });
-  const body = (await response.json().catch(() => null)) as {
-    deleted?: boolean;
-    id?: string;
-  } | null;
+  const body = await mutateJson<{ deleted?: boolean; id?: string } | null>(
+    "DELETE",
+    `${BASE}/${enc(id)}`,
+    "Couldn't disconnect that Background Agent.",
+    undefined,
+    null,
+  );
   return { deleted: body?.deleted ?? true, id: body?.id ?? id };
 }
 
-/**
- * Live connectivity / handshake probe for a saved Background Agent (`POST /:id/probe`).
- */
 export async function probeBackgroundAgent(
   id: string,
 ): Promise<DriverProbeResult> {
-  const encodedId = encodeURIComponent(id);
-  const response = await tryClient(`${BASE}/${encodedId}/probe`, {
+  const e = enc(id);
+  const first = await tryClient(`${BASE}/${e}/probe`, {
     method: "POST",
-    headers: MUTATION_HEADERS,
+    headers: HEADERS,
   });
-  // Support Slice 1/§7 alias `/:id/test` transparently if `/:id/probe` returns 404.
-  const finalResponse =
-    response.status === 404
-      ? await client(`${BASE}/${encodedId}/test`, {
-          method: "POST",
-          headers: MUTATION_HEADERS,
-          fallback: "Couldn't test that Background Agent.",
-        })
-      : response;
-
-  if (!finalResponse.ok) {
-    const body = (await finalResponse.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't test that Background Agent.",
-    );
-  }
-  const raw = (await finalResponse.json().catch(() => null)) as unknown;
-  if (isObject(raw) && isObject(raw.probe)) {
-    return raw.probe as unknown as DriverProbeResult;
-  }
-  if (isObject(raw)) {
-    return raw as unknown as DriverProbeResult;
-  }
-  return { ok: false, status: "error", error: "Unexpected probe response." };
+  const res =
+    first.status === 404
+      ? await mutate(
+          "POST",
+          `${BASE}/${e}/test`,
+          "Couldn't test that Background Agent.",
+        )
+      : first;
+  if (!res.ok)
+    throw new Error(await readErr(res, "Couldn't test that Background Agent."));
+  return unwrapProbe(await res.json().catch(() => null));
 }
 
-/**
- * Pre-save live connectivity handshake (`POST /api/background-agents/probe`).
- */
-export async function probeDraftBackgroundAgent(
+export const probeDraftBackgroundAgent = async (
   input: ProbeDraftInput,
-): Promise<DriverProbeResult> {
-  const response = await client(`${BASE}/probe`, {
-    method: "POST",
-    headers: MUTATION_HEADERS,
-    body: input,
-    fallback: "Couldn't reach that Background Agent.",
-  });
-  const raw = (await response.json().catch(() => null)) as unknown;
-  if (isObject(raw) && isObject(raw.probe)) {
-    return raw.probe as unknown as DriverProbeResult;
-  }
-  if (isObject(raw)) {
-    return raw as unknown as DriverProbeResult;
-  }
-  return { ok: false, status: "error", error: "Unexpected probe response." };
-}
+): Promise<DriverProbeResult> =>
+  unwrapProbe(
+    await mutateJson(
+      "POST",
+      `${BASE}/probe`,
+      "Couldn't reach that Background Agent.",
+      input,
+      null,
+    ),
+  );
 
-export async function listAgentGrants(
-  id: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgentBotGrant[]> {
-  const response = await tryClient(`${BASE}/${encodeURIComponent(id)}/grants`, {
+export const listAgentGrants = (id: string, signal?: AbortSignal) =>
+  tryArr<BackgroundAgentBotGrant>(
+    `${BASE}/${enc(id)}/grants`,
+    "grants",
+    "Couldn't load Bot grants for that Background Agent.",
     signal,
-  });
-  if (response.status === 404) return [];
-  if (!response.ok) {
-    throw new Error("Couldn't load Bot grants for that Background Agent.");
-  }
-  const raw = (await response.json().catch(() => null)) as {
-    grants?: unknown;
-  } | null;
-  return Array.isArray(raw?.grants)
-    ? (raw.grants as BackgroundAgentBotGrant[])
-    : [];
-}
+  );
 
-export async function grantBotBackgroundAgent(
+export const grantBotBackgroundAgent = (
   backgroundAgentId: string,
   botId: string,
   options?: { policy?: "auto" | "ask" },
-): Promise<{ granted: boolean; grant?: BackgroundAgentBotGrant }> {
-  const response = await client(
-    `${BASE}/${encodeURIComponent(backgroundAgentId)}/grants/${encodeURIComponent(botId)}`,
-    {
-      method: "PUT",
-      headers: MUTATION_HEADERS,
-      ...(options ? { body: options } : {}),
-      fallback: "Couldn't grant that Bot access.",
-    },
+): Promise<{ granted: boolean; grant?: BackgroundAgentBotGrant }> =>
+  mutateJson(
+    "PUT",
+    `${BASE}/${enc(backgroundAgentId)}/grants/${enc(botId)}`,
+    "Couldn't grant that Bot access.",
+    options,
+    { granted: true },
   );
-  return (await response.json().catch(() => ({ granted: true }))) as {
-    granted: boolean;
-    grant?: BackgroundAgentBotGrant;
-  };
-}
 
-export async function revokeBotBackgroundAgent(
+export const revokeBotBackgroundAgent = (
   backgroundAgentId: string,
   botId: string,
-): Promise<{ revoked: boolean }> {
-  const response = await client(
-    `${BASE}/${encodeURIComponent(backgroundAgentId)}/grants/${encodeURIComponent(botId)}`,
-    {
-      method: "DELETE",
-      headers: MUTATION_HEADERS,
-      fallback: "Couldn't revoke that Bot's access.",
-    },
+): Promise<{ revoked: boolean }> =>
+  mutateJson(
+    "DELETE",
+    `${BASE}/${enc(backgroundAgentId)}/grants/${enc(botId)}`,
+    "Couldn't revoke that Bot's access.",
+    undefined,
+    { revoked: true },
   );
-  return (await response.json().catch(() => ({ revoked: true }))) as {
-    revoked: boolean;
-  };
-}
 
-export async function listBotBackgroundAgents(
-  botId: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgent[]> {
-  const response = await tryClient(
-    `/api/bots/${encodeURIComponent(botId)}/background-agents`,
-    { signal },
-  );
-  if (response.status === 404) return [];
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't load Background Agents for this Bot.",
-    );
-  }
-  const raw = (await response.json().catch(() => null)) as {
-    agents?: unknown;
-  } | null;
-  return Array.isArray(raw?.agents) ? (raw.agents as BackgroundAgent[]) : [];
-}
-
-export async function replaceBotBackgroundAgents(
-  botId: string,
-  backgroundAgentIds: string[],
-): Promise<BackgroundAgent[]> {
-  return client<BackgroundAgent[]>(
-    `/api/bots/${encodeURIComponent(botId)}/background-agents`,
+export const listBotBackgroundAgents = (botId: string, signal?: AbortSignal) =>
+  tryArr<BackgroundAgent>(
+    `/api/bots/${enc(botId)}/background-agents`,
     "agents",
-    {
-      method: "PUT",
-      headers: MUTATION_HEADERS,
-      body: { backgroundAgentIds },
-      fallback: "Couldn't update Background Agent access for this Bot.",
-    },
+    "Couldn't load Background Agents for this Bot.",
+    signal,
   );
-}
 
 export interface RotateBackgroundAgentTokenResult {
   token?: string;
@@ -309,188 +243,123 @@ export async function rotateBackgroundAgentToken(
     target: "callback_token" | "webhook_secret";
   },
 ): Promise<RotateBackgroundAgentTokenResult> {
-  const response = await client(`${BASE}/${encodeURIComponent(id)}/token`, {
-    method: "POST",
-    headers: MUTATION_HEADERS,
-    body: input,
-    fallback: "Couldn't update that Background Agent token.",
-  });
-  const raw = (await response.json().catch(() => null)) as Record<
-    string,
-    unknown
-  > | null;
-  if (!raw || typeof raw !== "object") return {};
-  const callbackToken =
-    typeof raw.callbackToken === "string" ? raw.callbackToken : undefined;
-  const webhookSecret =
-    typeof raw.webhookSecret === "string" ? raw.webhookSecret : undefined;
-  const token =
-    typeof raw.token === "string"
-      ? raw.token
-      : (callbackToken ?? webhookSecret);
-  const issuedAt = typeof raw.issuedAt === "string" ? raw.issuedAt : undefined;
+  const raw = await mutateJson<unknown>(
+    "POST",
+    `${BASE}/${enc(id)}/token`,
+    "Couldn't update that Background Agent token.",
+    input,
+    null,
+  );
+  if (!isObj(raw)) return {};
+  const callbackToken = str(raw, "callbackToken");
+  const webhookSecret = str(raw, "webhookSecret");
+  const token = str(raw, "token") ?? callbackToken ?? webhookSecret;
+  const issuedAt = str(raw, "issuedAt");
   const revoked = typeof raw.revoked === "boolean" ? raw.revoked : undefined;
-  return {
-    ...(token !== undefined ? { token } : {}),
-    ...(callbackToken !== undefined ? { callbackToken } : {}),
-    ...(webhookSecret !== undefined ? { webhookSecret } : {}),
-    ...(issuedAt !== undefined ? { issuedAt } : {}),
-    ...(revoked !== undefined ? { revoked } : {}),
-  };
+  const out: RotateBackgroundAgentTokenResult = {};
+  if (token !== undefined) out.token = token;
+  if (callbackToken !== undefined) out.callbackToken = callbackToken;
+  if (webhookSecret !== undefined) out.webhookSecret = webhookSecret;
+  if (issuedAt !== undefined) out.issuedAt = issuedAt;
+  if (revoked !== undefined) out.revoked = revoked;
+  return out;
 }
 
 export async function listBackgroundAgentRegistry(
   signal?: AbortSignal,
 ): Promise<RegistryListResponse> {
-  const response = await tryClient(`${BASE}/registry`, { signal });
-  if (response.status === 404) {
+  const res = await tryJson(
+    `${BASE}/registry`,
+    "Couldn't load the Background Agent registry.",
+    { signal },
+  );
+  if (res.missing || !isObj(res.data) || !Array.isArray(res.data.manifests))
     return { schemaVersion: 1, count: 0, manifests: [] };
-  }
-  if (!response.ok) {
-    throw new Error("Couldn't load the Background Agent registry.");
-  }
-  const raw = (await response.json().catch(() => null)) as unknown;
-  if (!isObject(raw) || !Array.isArray(raw.manifests)) {
-    return { schemaVersion: 1, count: 0, manifests: [] };
-  }
   return {
     schemaVersion: 1,
-    count: typeof raw.count === "number" ? raw.count : raw.manifests.length,
-    manifests: raw.manifests as RegistryListResponse["manifests"],
+    count:
+      typeof res.data.count === "number"
+        ? res.data.count
+        : res.data.manifests.length,
+    manifests: res.data.manifests as RegistryListResponse["manifests"],
   };
 }
 
-export async function importBackgroundAgentRegistry(input: {
+export const importBackgroundAgentRegistry = (input: {
   url?: string;
   agentId?: string;
   manifest?: unknown;
-}): Promise<RegistryImportResponse> {
-  const response = await client(`${BASE}/registry/import`, {
-    method: "POST",
-    headers: MUTATION_HEADERS,
-    body: input,
-    fallback: "Couldn't import that manifest.",
-  });
-  return (await response.json()) as RegistryImportResponse;
-}
+}): Promise<RegistryImportResponse> =>
+  mutateJson(
+    "POST",
+    `${BASE}/registry/import`,
+    "Couldn't import that manifest.",
+    input,
+  );
 
-function normalizeDetectedLocalResponse(raw: unknown): {
+type DetectedLocalResponse = {
   detected: DetectedLocalAgent[];
   scope?: "local_host" | "desktop_only";
   cached?: boolean;
   scannedAt?: string | null;
-} {
-  if (!isObject(raw)) return { detected: [] };
+};
+
+async function fetchDetectedLocal(
+  method: "GET" | "POST",
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<DetectedLocalResponse> {
+  const res = await tryJson(`${BASE}/detect-local`, fallback, {
+    method,
+    ...(method === "POST" ? { headers: HEADERS } : {}),
+    signal,
+  });
+  if (res.missing || !isObj(res.data)) return { detected: [] };
+  const raw = res.data;
   const list = Array.isArray(raw.detected)
     ? raw.detected
     : Array.isArray(raw.binaries)
       ? raw.binaries
       : [];
-  const scope =
-    raw.scope === "local_host" || raw.scope === "desktop_only"
-      ? raw.scope
-      : undefined;
-  const cached = typeof raw.cached === "boolean" ? raw.cached : undefined;
-  const scannedAt =
-    typeof raw.scannedAt === "string" || raw.scannedAt === null
-      ? raw.scannedAt
-      : undefined;
-  return {
-    detected: list as DetectedLocalAgent[],
-    ...(scope !== undefined ? { scope } : {}),
-    ...(cached !== undefined ? { cached } : {}),
-    ...(scannedAt !== undefined ? { scannedAt } : {}),
-  };
+  const out: DetectedLocalResponse = { detected: list as DetectedLocalAgent[] };
+  if (raw.scope === "local_host" || raw.scope === "desktop_only")
+    out.scope = raw.scope;
+  if (typeof raw.cached === "boolean") out.cached = raw.cached;
+  if (typeof raw.scannedAt === "string" || raw.scannedAt === null)
+    out.scannedAt = raw.scannedAt;
+  return out;
 }
 
-function normalizeSession(raw: unknown): BackgroundAgentSession {
-  if (!isObject(raw)) return raw as BackgroundAgentSession;
-  const agentName =
-    typeof raw.backgroundAgentName === "string" && raw.backgroundAgentName
-      ? raw.backgroundAgentName
-      : typeof raw.agentName === "string" && raw.agentName
-        ? raw.agentName
-        : "Background Agent";
-  const botId = typeof raw.botId === "string" ? raw.botId : "";
-  const botName =
-    typeof raw.botName === "string" && raw.botName ? raw.botName : botId;
-  const startedAt =
-    typeof raw.startedAt === "string" && raw.startedAt
-      ? raw.startedAt
-      : typeof raw.createdAt === "string"
-        ? raw.createdAt
-        : new Date().toISOString();
-  return {
-    ...(raw as unknown as BackgroundAgentSession),
-    backgroundAgentName: agentName,
-    botName,
-    startedAt,
-  };
-}
-
-/**
- * Reads cached locally installed Background Agent CLIs (`GET /api/background-agents/detect-local`).
- */
-export async function getDetectedLocalBackgroundAgents(
-  signal?: AbortSignal,
-): Promise<{
-  detected: DetectedLocalAgent[];
-  scope?: "local_host" | "desktop_only";
-  cached?: boolean;
-  scannedAt?: string | null;
-}> {
-  const response = await tryClient(`${BASE}/detect-local`, {
-    method: "GET",
+export const getDetectedLocalBackgroundAgents = (signal?: AbortSignal) =>
+  fetchDetectedLocal(
+    "GET",
+    "Couldn't load local Background Agent binaries.",
     signal,
-  });
-  if (response.status === 404) {
-    return { detected: [] };
-  }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't load local Background Agent binaries.",
-    );
-  }
-  const raw = (await response.json().catch(() => null)) as unknown;
-  return normalizeDetectedLocalResponse(raw);
-}
+  );
 
-/**
- * Triggers a fresh local CLI rescan (`POST /api/background-agents/detect-local`).
- */
-export async function detectLocalBackgroundAgents(
-  signal?: AbortSignal,
-): Promise<{
-  detected: DetectedLocalAgent[];
-  scope?: "local_host" | "desktop_only";
-  cached?: boolean;
-  scannedAt?: string | null;
-}> {
-  const response = await tryClient(`${BASE}/detect-local`, {
-    method: "POST",
-    headers: MUTATION_HEADERS,
+export const detectLocalBackgroundAgents = (signal?: AbortSignal) =>
+  fetchDetectedLocal(
+    "POST",
+    "Couldn't scan local Background Agent binaries.",
     signal,
-  });
-  if (response.status === 404) {
-    return { detected: [] };
-  }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't scan local Background Agent binaries.",
-    );
-  }
-  const raw = (await response.json().catch(() => null)) as unknown;
-  return normalizeDetectedLocalResponse(raw);
+  );
+
+function normalizeSession(raw: BackgroundAgentSession): BackgroundAgentSession {
+  if (!isObj(raw)) return raw;
+  const rec: Record<string, unknown> = { ...raw };
+  const botId = str(rec, "botId") ?? "";
+  return {
+    ...raw,
+    backgroundAgentName:
+      str(rec, "backgroundAgentName") ||
+      str(rec, "agentName") ||
+      "Background Agent",
+    botName: str(rec, "botName") || botId,
+    startedAt:
+      str(rec, "startedAt") ||
+      str(rec, "createdAt") ||
+      new Date().toISOString(),
+  };
 }
 
 export async function listBackgroundAgentSessions(
@@ -503,72 +372,26 @@ export async function listBackgroundAgentSessions(
   } = {},
 ): Promise<BackgroundAgentSessionsResponse> {
   const params = new URLSearchParams();
-  if (options.botId) params.set("botId", options.botId);
-  if (options.backgroundAgentId) {
-    params.set("backgroundAgentId", options.backgroundAgentId);
-  }
-  if (options.status) params.set("status", options.status);
-  if (options.limit !== undefined) params.set("limit", String(options.limit));
-  const query = params.toString();
-
-  const response = await tryClient(
-    `${BASE}/sessions${query ? `?${query}` : ""}`,
+  for (const [k, v] of Object.entries(options))
+    if (k !== "signal" && v !== undefined && v !== "") params.set(k, String(v));
+  const qs = params.toString();
+  const res = await tryJson(
+    `${BASE}/sessions${qs ? `?${qs}` : ""}`,
+    "Couldn't load Background Agent runs.",
     { signal: options.signal },
   );
-  if (response.status === 404) {
+  if (res.missing || !isObj(res.data))
     return {
       sessions: [],
       counts: { needsDecision: 0, running: 0, completed: 0, total: 0 },
     };
-  }
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string"
-        ? body.error
-        : "Couldn't load Background Agent runs.",
-    );
-  }
-  const raw = (await response.json().catch(() => null)) as unknown;
-  if (!isObject(raw)) {
-    return {
-      sessions: [],
-      counts: { needsDecision: 0, running: 0, completed: 0, total: 0 },
-    };
-  }
-  const sessions = Array.isArray(raw.sessions)
-    ? raw.sessions.map(normalizeSession)
-    : [];
   return {
-    sessions,
-    counts: isObject(raw.counts)
-      ? (raw.counts as BackgroundAgentSessionsResponse["counts"])
+    sessions: Array.isArray(res.data.sessions)
+      ? (res.data.sessions as BackgroundAgentSession[]).map(normalizeSession)
+      : [],
+    counts: isObj(res.data.counts)
+      ? (res.data.counts as BackgroundAgentSessionsResponse["counts"])
       : undefined,
-  };
-}
-
-export async function getBackgroundAgentSession(
-  sessionId: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgentSessionDetail> {
-  const response = await client(
-    `${BASE}/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      fallback: "Couldn't load that Background Agent session.",
-      signal,
-    },
-  );
-  const raw = (await response.json()) as {
-    session: unknown;
-    runs?: BackgroundAgentSessionDetail["runs"];
-    messages?: BackgroundAgentSessionDetail["messages"];
-  };
-  return {
-    session: normalizeSession(raw.session),
-    ...(Array.isArray(raw.runs) ? { runs: raw.runs } : {}),
-    messages: Array.isArray(raw.messages) ? raw.messages : [],
   };
 }
 
@@ -576,32 +399,21 @@ export async function sendBackgroundAgentSessionAction(
   sessionId: string,
   input: SessionActionInput,
 ): Promise<{ ok: boolean; session?: BackgroundAgentSession }> {
-  const response = await client(
-    `${BASE}/sessions/${encodeURIComponent(sessionId)}/action`,
-    {
-      method: "POST",
-      headers: MUTATION_HEADERS,
-      body: input,
-      fallback: "Couldn't apply that action to the background run.",
-    },
-  );
-  const raw = (await response.json().catch(() => null)) as {
+  const raw = await mutateJson<{
     ok?: boolean;
     session?: BackgroundAgentSession;
-  } | null;
-  return {
-    ok: raw?.ok ?? true,
-    session: raw?.session,
-  };
+  } | null>(
+    "POST",
+    `${BASE}/sessions/${enc(sessionId)}/action`,
+    "Couldn't apply that action to the background run.",
+    input,
+    null,
+  );
+  return { ok: raw?.ok ?? true, session: raw?.session };
 }
 
-export function backgroundAgentsStreamUrl(): string {
-  return `${BASE}/stream`;
-}
+export const backgroundAgentsStreamUrl = (): string => `${BASE}/stream`;
 
-/**
- * Builds the real Supabots MCP callback URL for a connected Background Agent.
- */
 export function mcpCallbackUrl(agentId: string): string {
   const origin =
     typeof window !== "undefined" &&
@@ -609,5 +421,5 @@ export function mcpCallbackUrl(agentId: string): string {
     window.location.origin !== "null"
       ? window.location.origin
       : "https://supabots.example.com";
-  return `${origin}${BASE}/mcp/connections/${encodeURIComponent(agentId)}`;
+  return `${origin}${BASE}/mcp/connections/${enc(agentId)}`;
 }

@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import type { setupServer } from "msw/node";
-import type { Team } from "@/lib/api/generated/model";
+import type { Team } from "@/lib/api/models";
 
 /**
  * What the team-grants tests share: a team as the API answers it, the addresses the two writes go

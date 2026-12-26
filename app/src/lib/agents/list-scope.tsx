@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
-import type { ListBotsScope } from "@/lib/api/generated/model";
+import type { ListBotsScope } from "@/lib/api/models";
 
 /**
  * Whose Bots a screen lists: the ones the person can see (`caller`), or every Bot in the

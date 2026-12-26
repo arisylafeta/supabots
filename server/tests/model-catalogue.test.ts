@@ -2352,8 +2352,7 @@ describe("multi-provider catalogue across all connected providers", () => {
   test("M4: Vault create files model keys under the provider's own vaultKeyId and create/revoke trigger catalogue refresh", async () => {
     const created: Array<{ provider: string; keyId: string }> = [];
     let refreshCount = 0;
-    const args: never[] = Array.from({ length: 35 }) as never[];
-    args[0] = loadConfig(testEnvironment()) as never;
+    const args: Parameters<typeof createApp> = [loadConfig(testEnvironment())];
     args[1] = {
       handler: () => new Response(null, { status: 204 }),
       api: {

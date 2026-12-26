@@ -293,12 +293,12 @@ describe("a skill declaring research by role", () => {
 
 describe("the header a deployment token is sent in", () => {
   let server: ReturnType<typeof Bun.serve>;
-  let seen: Headers | undefined;
+  const captured: { seen?: Headers } = {};
   beforeAll(() => {
     server = Bun.serve({
       port: 0,
       fetch(request) {
-        seen ??= request.headers;
+        captured.seen ??= request.headers;
         return new Response("no", { status: 401 });
       },
     });
@@ -308,13 +308,13 @@ describe("the header a deployment token is sent in", () => {
   const listed = async (connection: {
     token: string;
     tokenHeader?: string;
-  }) => {
-    seen = undefined;
+  }): Promise<Headers | undefined> => {
+    captured.seen = undefined;
     await listTools({
       url: `http://127.0.0.1:${server.port}/mcp`,
       ...connection,
     }).catch(() => undefined);
-    return seen;
+    return captured.seen;
   };
 
   test("is Authorization as a Bearer token by default", async () => {

@@ -37,13 +37,6 @@ export const agentFormSchema = z.object({
 
 export type AgentFormValues = z.infer<typeof agentFormSchema>;
 
-export const emptyAgentForm: AgentFormValues = {
-  name: "",
-  title: "",
-  roleDescription: "",
-  visibility: "private",
-};
-
 /** Convert form values to API input. */
 export function agentInputFrom(values: AgentFormValues) {
   return {

@@ -1,4 +1,5 @@
 import type { AuditEvent, AuditEventQuery, AuditReader } from "./events";
+import { type AuditStore, recordAuditEvent } from "./sink";
 
 /**
  * RFC 4180 CSV export for the admin audit trail (OWASP formula-injection safe).
@@ -88,4 +89,34 @@ export async function readAuditExportRows(
     if (!page.nextCursor) return { events, truncated };
     cursor = page.nextCursor;
   }
+}
+
+export async function exportAuditCsv(
+  reader: AuditReader,
+  auditStore: AuditStore | undefined,
+  actorId: string,
+  query: AuditEventQuery,
+): Promise<{
+  csv: string;
+  rows: number;
+  truncated: boolean;
+  filename: string;
+}> {
+  const { events, truncated } = await readAuditExportRows(reader, query);
+  if (auditStore) {
+    const { cursor: _c, limit: _l, ...filters } = query;
+    await recordAuditEvent(auditStore, {
+      eventType: "audit.exported",
+      targetType: "audit_trail",
+      actorUserId: actorId,
+      payload: { format: "csv", rows: events.length, truncated, filters },
+    });
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  return {
+    csv: auditEventsToCsv(events),
+    rows: events.length,
+    truncated,
+    filename: `audit-events-${day}.csv`,
+  };
 }

@@ -93,8 +93,6 @@ const ENTITLED: RuntimeEntitlementResponse = {
   entitlement: {
     active: true,
     source: "selfHostedDeploymentLicense",
-    features: {},
-    limits: {},
   },
 };
 

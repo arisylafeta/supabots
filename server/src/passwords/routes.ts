@@ -8,8 +8,7 @@ import { SignInRefusedError } from "./types";
 /** Same rule as the computer routes: the local development actor is not a users row. */
 const DEV_ACTOR_EMAIL = "dev@openbot.local";
 
-function actorOf(context: { var: AppVariables }): ActionActor {
-  const record = context.var.actor;
+export function passwordActorOf(record: AppVariables["actor"]): ActionActor {
   return {
     id: record.id,
     ...(record.email === DEV_ACTOR_EMAIL ? {} : { userId: record.id }),
@@ -17,8 +16,11 @@ function actorOf(context: { var: AppVariables }): ActionActor {
   };
 }
 
+const actorOf = (context: { var: AppVariables }) =>
+  passwordActorOf(context.var.actor);
+
 /** A body field that must be a short string, read without echoing it into an error. */
-function field(
+export function signInField(
   body: Record<string, unknown> | null,
   name: string,
   { required = false, max = 4096 } = {},
@@ -34,6 +36,8 @@ function field(
     );
   return value;
 }
+
+const field = signInField;
 
 async function readBody(
   request: Request,

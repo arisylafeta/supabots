@@ -1,9 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
+import { Hono } from "hono";
+import { createAgentOps } from "../../server/src/agents/direct-helpers";
+import { deploymentCanIsolate } from "../../server/src/agents/isolation";
 import type { AgentProfileStore } from "../../server/src/agents/profile-store";
 import type { AgentProfile } from "../../server/src/agents/profile-types";
-import { createAgentRoutes } from "../../server/src/agents/routes";
+import type { AuthenticatedActor } from "../../server/src/auth/types";
 import { loadConfig } from "../../server/src/config";
-import { createV2Routes } from "../../server/src/v2";
+import {
+  createOrgRequireUser,
+  type OrgEnv,
+  resolveOrganization,
+} from "../../server/src/transport/org";
+import { createBotsRoutes } from "../../server/src/transport/routes/bots.routes";
 import { testEnvironment } from "../../server/tests/support/environment";
 import {
   createBot,
@@ -12,13 +20,13 @@ import {
   listBots,
   updateBot,
   updateBotAvatar,
-} from "../src/lib/api/generated/bots/bots";
+} from "../src/lib/api/domains/bots";
 import {
   CreateBotResponse,
   GetBotResponse,
   ListBotsResponse,
   UpdateBotResponse,
-} from "../src/lib/api/generated/bots/bots.zod";
+} from "./support/api-contracts";
 import { idempotencyKey, organizationId } from "../src/lib/api/request";
 import { ClientError } from "../src/lib/client";
 
@@ -37,7 +45,11 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-const actor = { id: "person-1", email: "person@example.test", role: "user" };
+const actor: AuthenticatedActor = {
+  id: "person-1",
+  email: "person@example.test",
+  role: "user",
+};
 
 function profile(overrides: Partial<AgentProfile> & { id: string }) {
   return {
@@ -122,34 +134,29 @@ function today() {
       );
     },
   };
-  const routes = createAgentRoutes(
-    store,
-    async (context, next) => {
-      context.set("actor", actor as never);
+  // Direct chained Hono v2 Bots router mounted over the canonical AgentProfileStore (zero v1 loopback proxy).
+  const v2 = new Hono<OrgEnv>();
+  const org = new Hono<OrgEnv>();
+  org.use("*", resolveOrganization);
+  org.use(
+    "*",
+    createOrgRequireUser(async (context, next) => {
+      context.set("actor", actor);
       await next();
-    },
-    undefined,
-    undefined,
-    true,
-    undefined,
-    { available: false },
+    }),
   );
-  // Today's server: the v1 Bot routes at /api/agents, and /api/v2 in front of them.
-  const delegated: string[] = [];
-  const v2 = createV2Routes({
-    config: loadConfig(testEnvironment()),
-    requireUser: async (context, next) => {
-      context.set("actor", actor as never);
-      await next();
-    },
-    v1Fetch: (request) => {
-      const url = new URL(request.url);
-      delegated.push(`${request.method} ${url.pathname}`);
-      expect(url.pathname.startsWith("/api/agents")).toBe(true);
-      url.pathname = url.pathname.slice("/api/agents".length) || "/";
-      return routes.request(new Request(url, request));
-    },
-  });
+  org.route(
+    "/",
+    createBotsRoutes({
+      botOps: createAgentOps({
+        store,
+        isolationAvailable: deploymentCanIsolate(
+          loadConfig(testEnvironment()).computer,
+        ),
+      }),
+    }),
+  );
+  v2.route("/organizations/:organizationId", org);
   const sent: string[] = [];
   globalThis.fetch = Object.assign(
     async (path: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -168,7 +175,7 @@ function today() {
     },
     { preconnect: originalFetch.preconnect },
   );
-  return { sent, delegated };
+  return { sent };
 }
 
 /** Every key a Bot carries is one the spec's Bot names. */
@@ -179,7 +186,7 @@ function onlySpecFields(bot: object, schema: { shape: object }) {
 const BOT_SCHEMA = GetBotResponse.shape.bot;
 
 test("every Bot today's server lists matches the spec's Bot, and nothing more", async () => {
-  const { sent, delegated } = today();
+  const { sent } = today();
   const page = await listBots(organizationId(), { limit: 100 });
 
   expect(ListBotsResponse.parse(page)).toEqual(page);
@@ -207,11 +214,10 @@ test("every Bot today's server lists matches the spec's Bot, and nothing more", 
     assignedToMe: true,
   });
   expect(sent).toEqual(["GET /api/v2/organizations/default/bots"]);
-  expect(delegated).toEqual(["GET /api/agents"]);
 });
 
 test("one Bot, a new one, a changed one and a deleted one all match the spec", async () => {
-  const { sent, delegated } = today();
+  const { sent } = today();
   const key = () => ({ "Idempotency-Key": idempotencyKey() });
 
   const read = await getBot(organizationId(), "agent_own");
@@ -273,13 +279,6 @@ test("one Bot, a new one, a changed one and a deleted one all match the spec", a
     "PATCH /api/v2/organizations/default/bots/agent_new",
     "PATCH /api/v2/organizations/default/bots/agent_new/avatar",
     "DELETE /api/v2/organizations/default/bots/agent_new",
-  ]);
-  expect(delegated).toEqual([
-    "GET /api/agents/agent_own",
-    "POST /api/agents",
-    "PATCH /api/agents/agent_new",
-    "PATCH /api/agents/agent_new/avatar",
-    "DELETE /api/agents/agent_new",
   ]);
 });
 

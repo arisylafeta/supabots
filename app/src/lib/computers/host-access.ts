@@ -1,24 +1,17 @@
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import {
   createHostAccessGrant,
   deleteHostAccessGrant,
   getHostAccess,
   stopHostAccess,
-} from "@/lib/api/generated/host-access/host-access";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/runtime";
+import { invMut, once } from "@/lib/api/every-page";
+import type { HostAccessGrant, HostAccessOperation } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 
-/** Folder access is a person's own: the API answers it for the person asking, as `me`. */
 const ME = "me";
 
-export type HostFolderGrant = {
-  id: string;
-  botId: string;
-  actorId: string;
-  displayName: string;
+export type HostFolderGrant = Omit<HostAccessGrant, "revoked"> & {
   revoked?: boolean;
   ownerName?: string;
   ownerEmail?: string;
@@ -26,14 +19,7 @@ export type HostFolderGrant = {
 
 export type HostAccessPendingOperation = {
   operationId: string;
-  kind?:
-    | "choose_folder"
-    | "list_files"
-    | "read_file"
-    | "write_file"
-    | "run_command"
-    | "cancel"
-    | "stop";
+  kind?: HostAccessOperation["kind"];
   botId: string;
   actorId?: string;
   displayName?: string;
@@ -45,10 +31,7 @@ export type HostAccessPendingOperation = {
 
 export type HostAccessStatus = {
   connected: boolean;
-  /**
-   * Whether this OpenBot runs in OpenBot Desktop, the only thing that can open folders on this
-   * computer. Absent from a server that predates it, which is read as yes.
-   */
+  /** Whether this runs in Desktop, the only host that can open local folders. Absent reads as yes. */
   desktop?: boolean;
   grants: HostFolderGrant[];
   pending: HostAccessPendingOperation[];
@@ -59,12 +42,8 @@ export const hostAccessKeys = {
   status: () => ["host-access", "status"] as const,
 };
 
-function invalidateHostAccess(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: hostAccessKeys.all });
-}
-
-export function hostAccessQueryOptions() {
-  return queryOptions({
+export const hostAccessQueryOptions = () =>
+  queryOptions({
     queryKey: hostAccessKeys.status(),
     refetchInterval: 2_000,
     queryFn: ({ signal }): Promise<HostAccessStatus> =>
@@ -73,51 +52,28 @@ export function hostAccessQueryOptions() {
         fallback: "Folder access could not be loaded.",
       }),
   });
-}
 
-export function requestHostFolderGrantMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    // Answered once the person has chosen a folder in the desktop app, or turned it down.
-    mutationFn: (variables: { botId: string }): Promise<unknown> =>
-      createHostAccessGrant(
-        organizationId(),
-        ME,
-        { botId: variables.botId },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "The desktop app could not open the folder chooser." },
-      ),
-    onSuccess: () => invalidateHostAccess(queryClient),
-    onError: () => invalidateHostAccess(queryClient),
-  });
-}
+export const requestHostFolderGrantMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [hostAccessKeys.all],
+    (v: { botId: string }): Promise<unknown> =>
+      createHostAccessGrant(organizationId(), ME, { botId: v.botId }, once(), {
+        fallback: "The desktop app could not open the folder chooser.",
+      }),
+    "settled",
+  );
 
-export function revokeHostFolderGrantMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { grantId: string }) => {
-      await deleteHostAccessGrant(
-        organizationId(),
-        ME,
-        variables.grantId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Access to that folder could not be revoked." },
-      );
-    },
-    onSuccess: () => invalidateHostAccess(queryClient),
+export const revokeHostFolderGrantMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [hostAccessKeys.all], async (v: { grantId: string }) => {
+    await deleteHostAccessGrant(organizationId(), ME, v.grantId, once(), {
+      fallback: "Access to that folder could not be revoked.",
+    });
   });
-}
 
-export function stopHostAccessMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async () => {
-      await stopHostAccess(
-        organizationId(),
-        ME,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Folder access could not be stopped." },
-      );
-    },
-    onSuccess: () => invalidateHostAccess(queryClient),
+export const stopHostAccessMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [hostAccessKeys.all], async () => {
+    await stopHostAccess(organizationId(), ME, once(), {
+      fallback: "Folder access could not be stopped.",
+    });
   });
-}

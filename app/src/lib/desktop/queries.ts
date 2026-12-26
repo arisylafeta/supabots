@@ -114,16 +114,6 @@ export type DesktopAiConnection = {
 };
 
 /**
- * Settings' Share usage data, as the desktop app keeps it. Off is the same opt-out as
- * `COPILOTKIT_TELEMETRY_DISABLED`; when that variable (or `DO_NOT_TRACK`) is set where the app was
- * launched, sharing is off and Settings cannot turn it on.
- */
-export type DesktopUsageData = {
-  shared: boolean;
-  offByEnvironment: boolean;
-};
-
-/**
  * Where the OpenBot this window shows runs: on this computer, which the desktop app started itself,
  * or somewhere else, at an address the person typed and signed in to. Never the sign-in itself: the
  * desktop app keeps that and the page never holds it.
@@ -252,19 +242,6 @@ export function desktopAiConnectionQueryOptions() {
   return queryOptions({
     queryKey: desktopKeys.aiConnection,
     queryFn: (): Promise<DesktopAiConnection> => invokeDesktop("ai_connection"),
-    enabled: desktopShell() !== null,
-    retry: false,
-  });
-}
-
-/**
- * Settings' Share usage data row. Asked only inside the Desktop window; an older desktop app has
- * no such command and refuses it every time, so a refusal is not retried and there is no row.
- */
-export function desktopUsageDataQueryOptions() {
-  return queryOptions({
-    queryKey: desktopKeys.usageData,
-    queryFn: (): Promise<DesktopUsageData> => invokeDesktop("usage_data"),
     enabled: desktopShell() !== null,
     retry: false,
   });

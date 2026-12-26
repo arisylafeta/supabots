@@ -11,16 +11,6 @@ export type LearningSettings = {
   autoApprove?: boolean;
 };
 
-export type LearningDeliveryStatus = {
-  configured: boolean;
-  containerId?: string;
-  revision?: string;
-  initialized: boolean;
-  stale: boolean;
-  lastCheckedAt?: string;
-  error?: { code: string; message: string; retryable: boolean };
-};
-
 /**
  * A small projection of Inspector: evidence and credentials stay in Intelligence.
  *
@@ -109,101 +99,15 @@ export type LearningProposalDetail = LearningProposal & {
 };
 
 /**
- * The container OpenBot assigns on its own when nobody has chosen one.
- *
- * The same ID `scripts/setup-learning.ts` creates, so a project set up by that helper, by hand in
- * Intelligence, or by `copilotkit learning containers create --id openbot` is found the same way.
- */
-export const AUTOMATIC_LEARNING_CONTAINER_ID = "openbot";
-
-/**
- * What automatic container assignment last found, for the Admin page.
- *
- * - `off`: the operator switched it off, or the environment already names a container.
- * - `saved`: an administrator's saved settings decide, so nothing is assigned automatically.
- * - `assigned`: this process assigned the container.
- * - `absent`: this Intelligence project has no such container yet.
- * - `not_entitled`: the project's plan does not include Learning.
- * - `learning_off`: Intelligence answered, and has Learning switched off: its Learning routes are not
- *   there at all. Not the same as `unavailable`, which is Intelligence not answering.
- * - `unavailable`: Intelligence could not be asked; it is tried again.
- * - `pending`: not asked yet.
- */
-export type LearningAutoAssignState =
-  | {
-      state:
-        | "off"
-        | "saved"
-        | "not_entitled"
-        | "learning_off"
-        | "unavailable"
-        | "pending";
-    }
-  | { state: "assigned"; containerId: string }
-  | {
-      state: "absent";
-      containerId: string;
-      /** Exactly what an operator runs to create it, for the Intelligence this deployment uses. */
-      instructions?: string;
-      /** Whether this deployment holds a credential that can create it (Admin's Create the <id> container button). */
-      canCreate?: boolean;
-      /** Why the last attempt with that credential failed. */
-      createError?: string;
-    };
-
-export const LEARNING_CONTAINER_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export function isLearningContainerId(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length <= 64 &&
-    LEARNING_CONTAINER_ID.test(value)
-  );
-}
-
-/**
  * Who else's Bots use the Skills learned in a person's own Learning space. `closed`, the default: only their own Bots.
  * `open`: every Bot in this OpenBot. `choose`: every Bot, for the Skills the person opens one by one.
  */
 export const LEARNING_SHARING_MODES = ["closed", "open", "choose"] as const;
 export type LearningSharingMode = (typeof LEARNING_SHARING_MODES)[number];
-export function isLearningSharingMode(
-  value: unknown,
-): value is LearningSharingMode {
-  return (
-    typeof value === "string" &&
-    (LEARNING_SHARING_MODES as readonly string[]).includes(value)
-  );
-}
 
 /** Who reviews what a person's own Learning space proposes: the administrators, or the people themselves. */
 export const LEARNING_PERSONAL_REVIEW = ["admins", "people"] as const;
 export type LearningPersonalReview = (typeof LEARNING_PERSONAL_REVIEW)[number];
-export function isLearningPersonalReview(
-  value: unknown,
-): value is LearningPersonalReview {
-  return (
-    typeof value === "string" &&
-    (LEARNING_PERSONAL_REVIEW as readonly string[]).includes(value)
-  );
-}
-
-/** A learned Skill's name as Intelligence publishes it, a safe single path segment: 1 to 200 UTF-16 units, no slash or backslash, no control characters, not "." or "..", and no leading or trailing whitespace. */
-export function isLearnedSkillName(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 200 &&
-    value.trim() === value &&
-    value !== "." &&
-    value !== ".." &&
-    !value.includes("/") &&
-    !value.includes("\\") &&
-    ![...value].some(
-      (character) =>
-        character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-    )
-  );
-}
 
 /** One Skill published in the person's own Learning space, and whether they opened it to every Bot (under `choose`). */
 export type PersonalLearnedSkill = {
@@ -306,30 +210,4 @@ export type PersonalReview = {
     /** Set when Learning is switched off in Intelligence (or, for now, not in its licence), so there is nothing to read. */
     unavailable?: "learning-off";
   })[];
-};
-
-/**
- * The skills Learning proposed from one of the person's recordings, newest first: each proposal made since the
- * recording stopped whose evidence cites a recording of theirs by that name. Rejected proposals and removals are left
- * out. `container` is the Learning space it is in, for opening or reviewing it.
- */
-export type RecordingSkills = {
-  skills: (LearningProposal & { container: string })[];
-};
-
-/** What an administrator reviews for each person, where people's Learning is reviewed by admins. */
-export type PeopleProposals = {
-  people: {
-    userId: string;
-    name: string;
-    proposals: LearningProposal[] | null;
-  }[];
-};
-
-/** A person's request to open a learned Skill to every Bot. */
-export type SharingRequest = {
-  userId: string;
-  name: string;
-  skillName: string;
-  requestedAt: string;
 };

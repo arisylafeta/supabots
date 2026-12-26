@@ -49,115 +49,105 @@ function patchProviderStatusInCache(
   queryClient: QueryClient,
   updated: ProviderKeyMutationResponse["provider"],
 ) {
+  const patch = <
+    T extends {
+      id: string;
+      connected: boolean;
+      source: string;
+      hasVaultKey?: boolean;
+      hasEnvKey?: boolean;
+    },
+  >(
+    list: T[],
+  ) =>
+    list.map((item) =>
+      item.id === updated.id
+        ? {
+            ...item,
+            connected: updated.connected,
+            source: updated.source,
+            hasVaultKey: updated.hasVaultKey,
+            hasEnvKey: updated.hasEnvKey,
+          }
+        : item,
+    );
   queryClient.setQueryData<MediaSettingsResponse | null>(
     mediaSettingsKeys.current,
-    (prev) => {
-      if (!prev) return prev;
-      const providers = prev.providers.map((item) =>
-        item.id === updated.id
-          ? {
-              ...item,
-              connected: updated.connected,
-              source: updated.source,
-              hasVaultKey: updated.hasVaultKey,
-              hasEnvKey: updated.hasEnvKey,
-            }
-          : item,
-      );
-      const piProviders = prev.piProviders?.map((item) =>
-        item.id === updated.id
-          ? {
-              ...item,
-              connected: updated.connected,
-              source: updated.source,
-              hasVaultKey: updated.hasVaultKey,
-              hasEnvKey: updated.hasEnvKey,
-            }
-          : item,
-      );
-      return {
-        ...prev,
-        providers,
-        ...(piProviders ? { piProviders } : {}),
-      };
-    },
+    (prev) =>
+      prev
+        ? {
+            ...prev,
+            providers: patch(prev.providers),
+            ...(prev.piProviders
+              ? { piProviders: patch(prev.piProviders) }
+              : {}),
+          }
+        : prev,
   );
 }
 
+const KEY_INVALIDATION = [
+  mediaSettingsKeys.all,
+  credentialKeys.all,
+  modelKeys.all,
+  aiConnectionKeys.all,
+] as const;
+
 function invalidateProviderKeyQueries(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: mediaSettingsKeys.all });
-  void queryClient.invalidateQueries({ queryKey: credentialKeys.all });
-  void queryClient.invalidateQueries({ queryKey: modelKeys.all });
-  void queryClient.invalidateQueries({ queryKey: aiConnectionKeys.all });
+  for (const queryKey of KEY_INVALIDATION)
+    void queryClient.invalidateQueries({ queryKey });
 }
 
-export function updateMediaSettingsMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
+export const updateMediaSettingsMutationOptions = (qc: QueryClient) =>
+  mutationOptions({
     mutationFn: async (
       input: UpdateMediaSettingsRequest,
-    ): Promise<MediaSettingsResponse> => {
-      const response = await client("/api/media/settings", {
-        method: "PATCH",
-        body: input,
-        fallback: "Couldn't save AI & Models settings.",
-      });
-      return (await response.json()) as MediaSettingsResponse;
-    },
+    ): Promise<MediaSettingsResponse> =>
+      (
+        await client("/api/media/settings", {
+          method: "PATCH",
+          body: input,
+          fallback: "Couldn't save AI & Models settings.",
+        })
+      ).json() as Promise<MediaSettingsResponse>,
     onSuccess: (updated, variables) => {
-      queryClient.setQueryData(mediaSettingsKeys.current, updated);
-      if (variables.providerKey) {
-        void queryClient.invalidateQueries({ queryKey: credentialKeys.all });
-        void queryClient.invalidateQueries({ queryKey: modelKeys.all });
-        void queryClient.invalidateQueries({ queryKey: aiConnectionKeys.all });
-      }
+      qc.setQueryData(mediaSettingsKeys.current, updated);
+      if (variables.providerKey) invalidateProviderKeyQueries(qc);
+    },
+  });
+
+function providerKeyMutation<
+  TInput extends { provider: VaultKeyProviderId | string },
+>(qc: QueryClient, request: (input: TInput) => Promise<Response>) {
+  return mutationOptions({
+    mutationFn: async (input: TInput): Promise<ProviderKeyMutationResponse> =>
+      (await request(input)).json() as Promise<ProviderKeyMutationResponse>,
+    onSuccess: (data) => {
+      patchProviderStatusInCache(qc, data.provider);
+      invalidateProviderKeyQueries(qc);
     },
   });
 }
 
 /** Saves or rotates an API key write-only in the encrypted Vault for any core or Pi provider. */
-export function saveProviderKeyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: {
-      provider: VaultKeyProviderId | string;
-      apiKey: string;
-    }): Promise<ProviderKeyMutationResponse> => {
-      const response = await client(
-        `/api/providers/keys/${encodeURIComponent(input.provider)}`,
-        {
-          method: "PUT",
-          headers: CSRF_HEADERS,
-          body: { apiKey: input.apiKey },
-          fallback: "Couldn't save API key.",
-        },
-      );
-      return (await response.json()) as ProviderKeyMutationResponse;
-    },
-    onSuccess: (data) => {
-      patchProviderStatusInCache(queryClient, data.provider);
-      invalidateProviderKeyQueries(queryClient);
-    },
-  });
-}
+export const saveProviderKeyMutationOptions = (qc: QueryClient) =>
+  providerKeyMutation(
+    qc,
+    (input: { provider: VaultKeyProviderId | string; apiKey: string }) =>
+      client(`/api/providers/keys/${encodeURIComponent(input.provider)}`, {
+        method: "PUT",
+        headers: CSRF_HEADERS,
+        body: { apiKey: input.apiKey },
+        fallback: "Couldn't save API key.",
+      }),
+  );
 
 /** Revokes a saved Vault API key for any core or Pi provider (keeping env fallback if set). */
-export function deleteProviderKeyMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: {
-      provider: VaultKeyProviderId | string;
-    }): Promise<ProviderKeyMutationResponse> => {
-      const response = await client(
-        `/api/providers/keys/${encodeURIComponent(input.provider)}`,
-        {
-          method: "DELETE",
-          headers: CSRF_HEADERS,
-          fallback: "Couldn't remove API key.",
-        },
-      );
-      return (await response.json()) as ProviderKeyMutationResponse;
-    },
-    onSuccess: (data) => {
-      patchProviderStatusInCache(queryClient, data.provider);
-      invalidateProviderKeyQueries(queryClient);
-    },
-  });
-}
+export const deleteProviderKeyMutationOptions = (qc: QueryClient) =>
+  providerKeyMutation(qc, (input: { provider: VaultKeyProviderId | string }) =>
+    client(`/api/providers/keys/${encodeURIComponent(input.provider)}`, {
+      method: "DELETE",
+      headers: CSRF_HEADERS,
+      fallback: "Couldn't remove API key.",
+    }),
+  );

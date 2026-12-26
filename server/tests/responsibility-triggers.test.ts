@@ -524,12 +524,8 @@ describe("Slack triggers", () => {
     ).toBe(false);
     // Which Bot the author linked, if any, does not decide whose trigger fires: the owner's
     // channel membership does, checked in the ingest. A trigger on another Bot still matches.
-    expect(
-      slackTriggerMatches(
-        { ...slack({ mode: "message" }), agentId: "bot-2" },
-        base,
-      ),
-    ).toBe(true);
+    const otherBotTrigger = { ...slack({ mode: "message" }), agentId: "bot-2" };
+    expect(slackTriggerMatches(otherBotTrigger, base)).toBe(true);
     expect(
       slackTriggerMatches(slack({ mode: "message" }), { ...base, isBot: true }),
     ).toBe(false);

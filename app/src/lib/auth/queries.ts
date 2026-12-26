@@ -1,6 +1,10 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import type { GetPersonResponse } from "@/lib/api/generated/model";
-import { getPerson } from "@/lib/api/generated/people/people";
+import { getPerson } from "@/lib/api/domains/people";
+import type {
+  Deployment,
+  GetPersonResponse,
+  OnboardingStatus,
+} from "@/lib/api/models";
 import { consumeBootPrefetch } from "@/lib/boot-prefetch";
 import { ClientError } from "@/lib/client";
 import { readDeployment } from "@/lib/deployment/queries";
@@ -8,16 +12,8 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 import { ensureCurrentOrganization } from "@/lib/organizations/queries";
 import { knownRole } from "./roles";
 
-/**
- * Where this person is in first-run onboarding.
- *
- * On the user rather than its own query, so the `_authed` gate learns it from the request it
- * already makes. A null `completedAt` is what sends the app to /onboarding.
- */
-export type OnboardingStatus = {
-  step: number;
-  completedAt: string | null;
-};
+/** Where this person is in first-run onboarding. */
+export type { OnboardingStatus };
 
 export type AuthenticatedUser = {
   id: string;
@@ -53,7 +49,7 @@ export const authKeys = {
 };
 
 /** An identity provider this deployment can sign somebody in with. */
-export type AuthProviderId = "google" | "microsoft" | "okta";
+export type AuthProviderId = Deployment["authProviders"][number];
 
 /** What the sign-in screen may offer, answered by the process that knows. */
 export type SignInOptions = {

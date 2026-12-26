@@ -389,11 +389,12 @@ async function main(args: readonly string[]): Promise<number> {
     );
   }
 
-  const spec = parse(readFileSync(join(root, "api", "openapi.yaml"), "utf8"), {
-    maxAliasCount: -1,
-  });
+  const { buildDerivedOpenApiDocument } = await import(
+    "../server/src/transport/openapi-registry"
+  );
+  const spec = buildDerivedOpenApiDocument();
   const current = deprecations(spec);
-  console.log(`Deprecated in api/openapi.yaml: ${current.length}.`);
+  console.log(`Deprecated in derived OpenAPI: ${current.length}.`);
   const served = firstServed(
     current,
     releases,

@@ -50,48 +50,6 @@ export type ProactiveSkipReason =
   | "no_sources"
   | "busy";
 
-/* ------------------------------------------------------------------------------------------------
- * `/api/proactive` (proactive engine).
- * ---------------------------------------------------------------------------------------------- */
-
-/**
- * A setting's newest check-in, from the run ledger, so the Bot's check-ins say what happened last,
- * a skip included. `why` is one plain sentence for a skipped check-in (its reason) or a failed one
- * (what stopped it), and null otherwise.
- */
-export type LastCheckInPayload = {
-  outcome: ProactiveRunOutcome;
-  trigger: ProactiveRunTrigger;
-  skipReason: ProactiveSkipReason | null;
-  why: string | null;
-  itemsRaised: number;
-  startedAt: string;
-  finishedAt: string | null;
-};
-
-/** One background-check setting as `GET /api/proactive/settings` lists it, with its last check-in. */
-export type ProactiveSettingPayload = {
-  id: string;
-  ownerUserId: string;
-  agentId: string;
-  channelId: string;
-  threadId: string;
-  focus: string;
-  /** What this check-in watches, in the person's words; empty for one that watches everything. */
-  subject: string;
-  sourceLink: string | null;
-  enabled: boolean;
-  intervalMinutes: number;
-  nextRunAt: string;
-  lastRunAt: string | null;
-  lastStatus: "idle" | "running" | "succeeded" | "error";
-  lastError: string | null;
-  createdAt: string;
-  updatedAt: string;
-  /** Null before its first check-in. */
-  lastRun: LastCheckInPayload | null;
-};
-
 /**
  * `POST /api/proactive/settings/:id/run`. Queued, or skipped at once because a gate would stop it
  * anyway, with the reason and its sentence; the skip is in the ledger like any other. A Run now that
@@ -101,52 +59,6 @@ export type ProactiveSettingPayload = {
 export type RunNowResponse =
   | { queued: true }
   | { queued: false; skipped: ProactiveSkipReason; why: string };
-
-/**
- * `GET /api/proactive/settings`. `allowed` is false when an admin turned check-ins off for this
- * person, so the person's own switch can say who turned it off.
- */
-export type ProactiveSettingsResponse = {
-  settings: ProactiveSettingPayload[];
-  allowed: boolean;
-};
-
-/**
- * One item a check-in raised, as `GET /api/proactive/suggestions` returns it. Open items only.
- *
- * `detail` is why it was raised. A new item always has a source (`sourceApp`, `sourceRef`); items
- * from before this change may not. `pingId` is the ping that carried it, null while it waits for the
- * person's hourly slot.
- */
-export type SuggestionPayload = {
-  id: string;
-  ownerUserId: string;
-  agentId: string;
-  settingId: string;
-  runId: string;
-  title: string;
-  detail: string;
-  sourceApp: string | null;
-  sourceRef: string | null;
-  sourceLink: string | null;
-  status: "open" | "dismissed" | "started" | "superseded";
-  pingId: string | null;
-  deliveredAt: string | null;
-  resolvedAt: string | null;
-  createdAt: string;
-};
-
-/** `GET /api/proactive/suggestions`. */
-export type SuggestionsResponse = { suggestions: SuggestionPayload[] };
-
-/** `POST /api/proactive/suggestions/:id/start`: the item, now started, and the task it opened. */
-export type StartSuggestionResponse = {
-  suggestion: SuggestionPayload;
-  task: { id: string; channelId: string };
-};
-
-/** `POST /api/proactive/suggestions/:id/dismiss` (Hide). Unchanged. */
-export type DismissSuggestionResponse = { suggestion: SuggestionPayload };
 
 /* ------------------------------------------------------------------------------------------------
  * `/api/tasks` (tasks).

@@ -1,79 +1,44 @@
-import { mutationOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   createIdentityProvider,
   deleteIdentityProvider,
-} from "@/lib/api/generated/identity-providers/identity-providers";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/enterprise";
+import { invMut, once } from "@/lib/api/every-page";
+import type {
+  OidcIdentityProviderRequest,
+  SamlIdentityProviderRequest,
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { identityProviderKeys } from "./queries";
 
 const FALLBACK = "Could not change that identity provider";
 
-function invalidateProviders(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: identityProviderKeys.all });
-}
-
-/**
- * What an administrator has to supply to register an identity provider.
- *
- * SAML wants the metadata XML their identity team gives them, which carries the entry point and the
- * signing certificate. OIDC wants an issuer and a client, because there is no equivalent document to
- * paste. Both want the domain, since that is what routes somebody to this provider rather than
- * another.
- */
+/** SAML or OIDC provider registration payload. */
 export type IdentityProviderInput =
-  | {
-      protocol: "saml";
-      providerId: string;
-      domain: string;
-      issuer: string;
-      entryPoint: string;
-      metadata: string;
-    }
-  | {
-      protocol: "oidc";
-      providerId: string;
-      domain: string;
-      issuer: string;
-      clientId: string;
-      clientSecret: string;
-    };
+  | (Omit<SamlIdentityProviderRequest, "id"> & { providerId: string })
+  | (Omit<OidcIdentityProviderRequest, "id"> & { providerId: string });
 
-export function registerIdentityProviderMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    mutationFn: async (input: IdentityProviderInput): Promise<void> => {
-      const { providerId, ...rest } = input;
+export const registerIdentityProviderMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [identityProviderKeys.all],
+    async ({ providerId, ...rest }: IdentityProviderInput): Promise<void> => {
       await createIdentityProvider(
         organizationId(),
         { id: providerId, ...rest },
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { fallback: FALLBACK },
       );
     },
-    onSuccess: () => invalidateProviders(queryClient),
-  });
-}
+  );
 
-/**
- * Remove one.
- *
- * The API's, not Better Auth's `delete-provider`, which refuses unless the person asking is the
- * one who registered it. That left a provider nobody could remove the moment the administrator who
- * set it up had left, which is exactly when somebody needs to.
- */
-export function deleteIdentityProviderMutationOptions(
-  queryClient: QueryClient,
-) {
-  return mutationOptions({
-    mutationFn: async (providerId: string): Promise<void> => {
-      await deleteIdentityProvider(
-        organizationId(),
-        providerId,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
-      );
+export const deleteIdentityProviderMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [identityProviderKeys.all],
+    async (providerId: string): Promise<void> => {
+      await deleteIdentityProvider(organizationId(), providerId, once(), {
+        fallback: FALLBACK,
+      });
     },
-    onSuccess: () => invalidateProviders(queryClient),
-  });
-}
+  );

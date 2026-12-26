@@ -8,7 +8,7 @@ import {
 } from "../auth/organization";
 import type { DeploymentConfig } from "../config";
 import { decryptSecret, encryptSecret } from "../credentials";
-import type { Database } from "../db/client";
+import type { Database, DatabaseExecutor } from "../db/client";
 import { users } from "../db/schema";
 import type { PeopleStore } from "../people/store";
 import {
@@ -79,7 +79,7 @@ export function createRecorderExtension(deps: {
   personalSpaces?: unknown;
   auditStore: AuditStore;
   sessionLifetimeMs?: number;
-  auditFor?: (executor: Database) => AuditStore;
+  auditFor?: (executor: DatabaseExecutor) => AuditStore;
   intelligenceFetch?: typeof fetch;
 }): RecorderExtensionDeps & {
   recordingTitles: (

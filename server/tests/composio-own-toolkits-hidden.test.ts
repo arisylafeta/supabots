@@ -13,9 +13,10 @@ import { describe, expect, test } from "bun:test";
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../src/auth/guards";
 import { buildComposioClient } from "../src/plugins/composio-adapter";
-import type { ComposioVendor } from "../src/plugins/composio-client/model";
 import { createPluginRoutes } from "../src/plugins/routes";
 import type { PluginStore } from "../src/plugins/store";
+
+type ComposioVendor = Parameters<typeof buildComposioClient>[0];
 
 /** The catalogue page, as Composio publishes these rows: its own three among real apps. */
 const CATALOGUE = [

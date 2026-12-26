@@ -1,4 +1,4 @@
-import { decryptOAuthToken, setTokenUtil } from "better-auth/oauth2";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "jose";
 import { createEnterpriseStore } from "../admin/settings-store";
@@ -27,6 +27,40 @@ import type { createAuth } from "./index";
 import { decideSignInMethod } from "./sign-in-policy";
 
 export { heldTokens };
+
+type TokenCryptoContext = {
+  options: { account?: { encryptOAuthTokens?: boolean } };
+  secretConfig: Parameters<typeof symmetricDecrypt>[0]["key"];
+};
+
+function isLikelyEncrypted(token: string): boolean {
+  return (
+    token.startsWith("$ba$") ||
+    (token.length % 2 === 0 && /^[0-9a-f]+$/i.test(token))
+  );
+}
+
+async function decryptStoredToken(
+  token: string,
+  ctx: TokenCryptoContext,
+): Promise<string> {
+  if (
+    !token ||
+    !ctx.options.account?.encryptOAuthTokens ||
+    !isLikelyEncrypted(token)
+  ) {
+    return token;
+  }
+  return symmetricDecrypt({ key: ctx.secretConfig, data: token });
+}
+
+async function encryptStoredToken(
+  token: string,
+  ctx: TokenCryptoContext,
+): Promise<string> {
+  if (!ctx.options.account?.encryptOAuthTokens || !token) return token;
+  return symmetricEncrypt({ key: ctx.secretConfig, data: token });
+}
 
 type Session = {
   user: {
@@ -65,9 +99,7 @@ export function createEntra(options: {
   const vouched = new Set<string>();
 
   async function context() {
-    return (await auth.$context) as unknown as Parameters<
-      typeof decryptOAuthToken
-    >[1];
+    return await auth.$context;
   }
 
   async function admits(email: string): Promise<boolean> {
@@ -226,7 +258,7 @@ export function createEntra(options: {
           "This person has no Microsoft sign-in stored.",
         );
       }
-      const refreshToken = await decryptOAuthToken(account.refreshToken, ctx);
+      const refreshToken = await decryptStoredToken(account.refreshToken, ctx);
       const minted = await requestEntraToken(
         microsoft,
         tenant,
@@ -239,7 +271,7 @@ export function createEntra(options: {
       );
       if (minted.refreshToken && minted.refreshToken !== refreshToken) {
         await ctx.internalAdapter.updateAccount(account.id, {
-          refreshToken: await setTokenUtil(minted.refreshToken, ctx),
+          refreshToken: await encryptStoredToken(minted.refreshToken, ctx),
         });
       }
       return minted;

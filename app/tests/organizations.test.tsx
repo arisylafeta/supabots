@@ -28,7 +28,7 @@ import { OrganizationBoundary } from "@/components/organizations/organization-bo
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/toast";
 import { agentKeys, agentListQueryOptions } from "@/lib/agents/queries";
-import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { getGetBotResponseMock } from "./support/api-mocks";
 import { signedInUser } from "@/lib/auth/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";

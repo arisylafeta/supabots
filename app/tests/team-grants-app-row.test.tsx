@@ -22,9 +22,9 @@ import { PluginPage } from "@/components/manage/plugin-page";
 import {
   getGetAppTeamGrantsMockHandler,
   getReplaceAppTeamGrantsMockHandler,
-} from "@/lib/api/generated/bot-grants/bot-grants.msw";
-import type { Team } from "@/lib/api/generated/model";
-import { getListTeamsMockHandler } from "@/lib/api/generated/teams/teams.msw";
+} from "./support/api-mocks";
+import type { Team } from "@/lib/api/models";
+import { getListTeamsMockHandler } from "./support/api-mocks";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient } from "@/query-client";
 import { answerAppsApi } from "./apps-api";

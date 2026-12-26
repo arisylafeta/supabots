@@ -85,21 +85,6 @@ export type WhatIfAction = {
   file: string;
 };
 
-export const EMPTY_WHAT_IF_ACTION: WhatIfAction = {
-  bot: "",
-  person: "",
-  group: "",
-  initiator: "person",
-  surface: "app",
-  app: "",
-  tool: "",
-  intent: "",
-  host: "",
-  label: "",
-  command: "",
-  file: "",
-};
-
 /** The controls, in no particular order: each surface lists the ones that apply to it in its own. */
 export type WhatIfLayerId =
   | "grant"
@@ -203,17 +188,6 @@ export type WhatIfRecorded = {
   summary: string;
 };
 
-/** The longest a label, a command or a path may be. */
-export const WHAT_IF_DETAIL_LIMIT = 300;
-
-/** What a Bot does on a web page, which has no meaning without the page. */
-export const WHAT_IF_IN_THE_BROWSER: ReadonlySet<string> = new Set([
-  "navigate",
-  "activate",
-  "type",
-  "read",
-]);
-
 /** The rows "Why did this happen?" can answer: the ones the controls decided. */
 export const WHAT_IF_EXPLAINABLE_EVENT_TYPES = [
   "mcp.call_succeeded",
@@ -245,26 +219,6 @@ export function whatIfExplainable(event: {
   return !(
     typeof payload.action === "string" && payload.action.startsWith("host/")
   );
-}
-
-/** A host name from what the model wrote: a bare host, or one inside an address. Null when neither. */
-export function hostIn(value: string): string | null {
-  const raw = value.trim().toLowerCase();
-  if (!raw) return null;
-  let host: string;
-  try {
-    const url = new URL(
-      /^[a-z][a-z0-9+.-]*:\/\//.test(raw) ? raw : `https://${raw}`,
-    );
-    // As the gateway's `hostOf` reads a page: no root dot, and the port where there is one.
-    const name = url.hostname.replace(/\.+$/, "");
-    host = url.port ? `${name}:${url.port}` : name;
-  } catch {
-    return null;
-  }
-  return host && /^[a-z0-9.-]+(:\d+)?$|^\[[0-9a-f:]+\](:\d+)?$/.test(host)
-    ? host
-    : null;
 }
 
 /** How an action's `group` names one of the organization's teams: `team:<id>`. */
@@ -301,14 +255,6 @@ export function whatIfGroupName(
   );
 }
 
-/** Whether an action's `group` is a team or a directory group this OpenBot has. */
-function groupIsKnown(group: string, vocabulary: WhatIfVocabulary): boolean {
-  const teamId = whatIfTeamOf(group);
-  return teamId === null
-    ? vocabulary.groups.includes(group)
-    : (vocabulary.teams ?? []).some((team) => team.id === teamId);
-}
-
 /** The names a chip shows for the values in an action. */
 export function labelsFor(
   action: WhatIfAction,
@@ -323,43 +269,4 @@ export function labelsFor(
   const app = vocabulary.apps.find((entry) => entry.id === action.app);
   if (app) labels.app = app.name;
   return labels;
-}
-
-/** What is still missing before an action can be checked, in a sentence for the admin. Null when nothing. */
-export function missingFrom(
-  action: WhatIfAction,
-  vocabulary: WhatIfVocabulary,
-): string | null {
-  if (!vocabulary.bots.some((bot) => bot.id === action.bot))
-    return "Choose a Bot.";
-  if (action.person && action.group)
-    return "Choose a person or a team, not both.";
-  if (
-    !(
-      (action.person &&
-        vocabulary.people.some((person) => person.id === action.person)) ||
-      (action.group && groupIsKnown(action.group, vocabulary))
-    )
-  )
-    return "Choose whose account it runs on.";
-  if (!(WHAT_IF_INITIATORS as readonly string[]).includes(action.initiator))
-    return "Choose what starts the run.";
-  if (action.surface === "app") {
-    const app = vocabulary.apps.find((entry) => entry.id === action.app);
-    if (!app) return "Choose an app.";
-    if (!app.tools.some((tool) => tool.name === action.tool))
-      return "Choose one of the app's tools.";
-    return null;
-  }
-  if (action.surface !== "computer") return "Choose an app or the computer.";
-  if (!(WHAT_IF_INTENTS as readonly string[]).includes(action.intent))
-    return "Choose what the Bot does on its computer.";
-  if (action.host && !hostIn(action.host))
-    return "Enter a web site, such as www.linkedin.com.";
-  if (WHAT_IF_IN_THE_BROWSER.has(action.intent) && !action.host)
-    return "Enter the web site it's on.";
-  for (const field of ["label", "command", "file"] as const)
-    if (action[field].length > WHAT_IF_DETAIL_LIMIT)
-      return `Keep the ${field} under ${WHAT_IF_DETAIL_LIMIT} characters.`;
-  return null;
 }

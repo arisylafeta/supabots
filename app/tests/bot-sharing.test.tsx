@@ -17,7 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { SharingSections } from "@/components/bot-profile/sharing";
 import type { AgentProfile } from "@/lib/agents/queries";
-import type { Team } from "@/lib/api/generated/model";
+import type { Team } from "@/lib/api/models";
 import type { TeamBot } from "@/lib/team-bots";
 import { meResponse } from "./accounts-api";
 import {

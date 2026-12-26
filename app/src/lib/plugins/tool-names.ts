@@ -1,6 +1,6 @@
 import { knowShortenedToolNames } from "@openbot/shared/tool-name";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
-import { getShortenedToolNames } from "@/lib/api/generated/apps/apps";
+import { getShortenedToolNames } from "@/lib/api/domains/apps";
 import { organizationId } from "@/lib/api/request";
 
 /**

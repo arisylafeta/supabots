@@ -1,4 +1,4 @@
-import type { AiConnection } from "@/lib/api/generated/model";
+import type { AiConnection } from "@/lib/api/models";
 import { providerById } from "./providers";
 
 /** One line of the AI connection dialog: what it is, and this OpenBot's answer. */

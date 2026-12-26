@@ -1,4 +1,4 @@
-import type { CreateRoutineRequest } from "@/lib/api/generated/model";
+import type { CreateRoutineRequest } from "@/lib/api/models";
 
 /**
  * What a new routine is made from: the API's `CreateRoutineRequest`, less the goal it runs. The

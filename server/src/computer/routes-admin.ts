@@ -1,5 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono";
-import { type AuditReader, type AuditStore, recordAuditEvent } from "../audit";
+import type { AuditReader } from "../audit/events";
+import { type AuditStore, recordAuditEvent } from "../audit/sink";
 import type { AppVariables } from "../auth/guards";
 import { requireAdmin } from "../auth/guards";
 import { parseComputerKey } from "./computer-key";
@@ -32,6 +33,131 @@ export type AdminRouteDeps = {
   auditStore?: AuditStore;
 };
 
+const fail = <S extends 400 | 500 | 501 | 503>(
+  status: S,
+  error: string,
+  rule?: string,
+) => ({
+  ok: false as const,
+  status,
+  error,
+  ...(rule !== undefined ? { rule } : {}),
+});
+
+export async function runFleetTargetAction(
+  gateway: ComputerGateway,
+  actor: ReturnType<typeof actorOf>,
+  action: unknown,
+  body: { computer?: unknown; botId?: unknown } | null,
+) {
+  const key = parseComputerKey(body?.computer);
+  if (!key) return fail(400, "Say which computer: person:<id> or bot:<id>.");
+  if (
+    body?.botId !== undefined &&
+    (typeof body.botId !== "string" ||
+      !body.botId.trim() ||
+      body.botId.length > 200)
+  )
+    return fail(400, "botId names one Bot.");
+  const target = {
+    key,
+    ...(typeof body?.botId === "string" ? { botId: body.botId } : {}),
+  };
+  if (action === "stop")
+    return { ok: true as const, data: await gateway.stopTarget(target, actor) };
+  if (action === "reset")
+    return {
+      ok: true as const,
+      data: await gateway.resetTarget(target, actor),
+    };
+  if (action === "update")
+    return { ok: true as const, data: await gateway.updateTarget(key, actor) };
+  return fail(400, "The action is stop, reset or update.");
+}
+
+export async function saveComputerPolicy(
+  policyStore: PolicyStore,
+  auditStore: AuditStore | undefined,
+  actor: { id: string; email: string },
+  body: Record<string, unknown> | null,
+) {
+  const parsed = parseActionPolicy(body);
+  if (!parsed.ok) return fail(400, parsed.error);
+  const authoring = parsePolicyAuthoring(body?.authoring);
+  if (!authoring.ok) return fail(400, authoring.error);
+  const before = policyStore.get();
+  const broken = uncheckableRule(parsed.policy, before);
+  if (broken) return fail(400, broken.error, broken.rule);
+  try {
+    await policyStore.set(parsed.policy, actor.email);
+  } catch {
+    return fail(
+      503,
+      "Couldn't save that rule. The previous boundary still applies.",
+    );
+  }
+  const after = policyStore.get();
+  if (auditStore) {
+    try {
+      await recordAuditEvent(auditStore, {
+        eventType: "computer.policy_changed",
+        targetType: "policy",
+        actorUserId: actor.id,
+        payload: policyChange(before, after, actor.email, authoring.authoring),
+      });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          type: "policy-change-unrecorded",
+          error: String(error),
+        }),
+      );
+      return fail(
+        500,
+        "The rule was saved, but Activity couldn't record the change. Save it again to record it.",
+      );
+    }
+  }
+  return { ok: true as const, policy: after };
+}
+
+export async function replayComputerPolicy(
+  policyStore: PolicyStore,
+  auditReader: AuditReader | undefined,
+  rawPolicy: unknown,
+  rawLimit: unknown,
+) {
+  if (!auditReader)
+    return fail(
+      501,
+      "This deployment records no readable trail, so there is no history to test against.",
+    );
+  const parsed = parseActionPolicy(rawPolicy);
+  if (!parsed.ok) return fail(400, parsed.error);
+  const broken = uncheckableRule(parsed.policy, policyStore.get());
+  if (broken) return fail(400, broken.error, broken.rule);
+  let limit = 200;
+  if (rawLimit !== undefined) {
+    if (
+      typeof rawLimit !== "number" ||
+      !Number.isInteger(rawLimit) ||
+      rawLimit < 1 ||
+      rawLimit > 500
+    )
+      return fail(400, "limit must be a whole number between 1 and 500.");
+    limit = rawLimit;
+  }
+  const { events } = await auditReader.list({
+    limit,
+    eventType: REPLAYABLE_EVENT_TYPES.join(","),
+    targetType: REPLAYABLE_TARGET_TYPES.join(","),
+  });
+  return {
+    ok: true as const,
+    report: dryRunAgainstHistory(parsed.policy, events),
+  };
+}
+
 /**
  * Registers fleet management, per-computer lifecycle, and action policy routes.
  */
@@ -40,24 +166,19 @@ export function registerAdminRoutes(
   deps: AdminRouteDeps,
 ) {
   const { gateway, policyStore, requireUser, auditReader, auditStore } = deps;
-
-  /**
-   * Every computer in the deployment, addressed deployment-wide alongside `/policy`.
-   */
-  routes.get("/fleet", requireUser, async (context) => {
+  const listComputers = async (context: Parameters<typeof requireAdmin>[0]) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-
     try {
       return context.json(await gateway.computers());
     } catch (error) {
       return context.json(errorBody(error), statusFor(error));
     }
-  });
+  };
 
-  /**
-   * An administrator acting on one computer from the list: stop, reset or update.
-   */
+  routes.get("/fleet", requireUser, listComputers);
+  routes.get("/:botId/computers", listComputers);
+
   routes.post("/fleet", requireUser, async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
@@ -66,201 +187,75 @@ export function registerAdminRoutes(
       computer?: unknown;
       botId?: unknown;
     } | null;
-    const key = parseComputerKey(body?.computer);
-    if (!key) {
-      return context.json(
-        { error: "Say which computer: person:<id> or bot:<id>." },
-        400,
-      );
-    }
-    if (
-      body?.botId !== undefined &&
-      (typeof body.botId !== "string" ||
-        !body.botId.trim() ||
-        body.botId.length > 200)
-    ) {
-      return context.json({ error: "botId names one Bot." }, 400);
-    }
-    const target = {
-      key,
-      ...(typeof body?.botId === "string" ? { botId: body.botId } : {}),
-    };
-    const actor = actorOf(context.var.actor);
     try {
-      switch (body?.action) {
-        case "stop":
-          return context.json(await gateway.stopTarget(target, actor));
-        case "reset":
-          return context.json(await gateway.resetTarget(target, actor));
-        case "update":
-          return context.json(await gateway.updateTarget(key, actor));
-        default:
-          return context.json(
-            { error: "The action is stop, reset or update." },
-            400,
-          );
-      }
+      const res = await runFleetTargetAction(
+        gateway,
+        actorOf(context.var.actor),
+        body?.action,
+        body,
+      );
+      return res.ok
+        ? context.json(res.data)
+        : context.json({ error: res.error }, res.status);
     } catch (error) {
       return actionFailure(context, error);
     }
   });
 
-  routes.get("/:botId/computers", async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-
-    try {
-      return context.json(await gateway.computers());
-    } catch (error) {
-      return context.json(errorBody(error), statusFor(error));
-    }
-  });
-
-  /** Stop the browser, keep the logins. */
-  routes.post("/:botId/computers/stop", (context) =>
-    act(context, gateway.seatFor, (seat, actor) =>
-      gateway.stopComputer(seat, actor),
-    ),
+  routes.post("/:botId/computers/stop", (c) =>
+    act(c, gateway.seatFor, (seat, actor) => gateway.stopComputer(seat, actor)),
   );
-
-  /** Delete the profile. Every login goes with it, which is the point and also the danger. */
-  routes.post("/:botId/computers/reset", (context) =>
-    act(context, gateway.seatFor, (seat, actor) =>
+  routes.post("/:botId/computers/reset", (c) =>
+    act(c, gateway.seatFor, (seat, actor) =>
       gateway.resetComputer(seat, actor),
     ),
   );
-
-  /** Move the computer onto the image this deployment now runs, keeping files and sign-ins. */
-  routes.post("/:botId/computers/update", (context) =>
-    act(context, gateway.seatFor, (seat, actor) =>
+  routes.post("/:botId/computers/update", (c) =>
+    act(c, gateway.seatFor, (seat, actor) =>
       gateway.updateComputer(seat, actor),
     ),
   );
-
-  /** The policy, readable and writable by an administrator. */
-  routes.get("/policy", requireUser, (context) => {
-    const denied = requireAdmin(context);
-    return denied ?? context.json({ policy: policyStore.get() });
+  routes.get("/policy", requireUser, (c) => {
+    const denied = requireAdmin(c);
+    return denied ?? c.json({ policy: policyStore.get() });
   });
-
   routes.put("/policy", requireUser, async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-
-    const body = (await context.req.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    const parsed = parseActionPolicy(body);
-    if (!parsed.ok) {
-      return context.json({ error: parsed.error }, 400);
-    }
-    const authoring = parsePolicyAuthoring(body?.authoring);
-    if (!authoring.ok) {
-      return context.json({ error: authoring.error }, 400);
-    }
-    const before = policyStore.get();
-    const broken = uncheckableRule(parsed.policy, before);
-    if (broken) {
-      return context.json({ error: broken.error, rule: broken.rule }, 400);
-    }
-    try {
-      await policyStore.set(parsed.policy, context.var.actor.email);
-    } catch {
-      return context.json(
-        {
-          error:
-            "Couldn't save that rule. The previous boundary still applies.",
-        },
-        503,
-      );
-    }
-    const after = policyStore.get();
-    if (auditStore) {
-      try {
-        await recordAuditEvent(auditStore, {
-          eventType: "computer.policy_changed",
-          targetType: "policy",
-          actorUserId: context.var.actor.id,
-          payload: policyChange(
-            before,
-            after,
-            context.var.actor.email,
-            authoring.authoring,
-          ),
-        });
-      } catch (error) {
-        console.error(
-          JSON.stringify({
-            type: "policy-change-unrecorded",
-            error: String(error),
-          }),
+    const res = await saveComputerPolicy(
+      policyStore,
+      auditStore,
+      context.var.actor,
+      (await context.req.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null,
+    );
+    return res.ok
+      ? context.json({ policy: res.policy })
+      : context.json(
+          { error: res.error, ...("rule" in res ? { rule: res.rule } : {}) },
+          res.status,
         );
-        return context.json(
-          {
-            error:
-              "The rule was saved, but Activity couldn't record the change. Save it again to record it.",
-          },
-          500,
-        );
-      }
-    }
-    return context.json({ policy: after });
   });
-
-  /** What would this policy have decided, about actions already on the trail? */
   routes.post("/policy-dry-run", requireUser, async (context) => {
     const denied = requireAdmin(context);
     if (denied) return denied;
-
-    if (!auditReader) {
-      return context.json(
-        {
-          error:
-            "This deployment records no readable trail, so there is no history to test against.",
-        },
-        501,
-      );
-    }
-
     const body = (await context.req.json().catch(() => null)) as {
       policy?: unknown;
       limit?: unknown;
     } | null;
-    const parsed = parseActionPolicy(body?.policy);
-    if (!parsed.ok) {
-      return context.json({ error: parsed.error }, 400);
-    }
-    const broken = uncheckableRule(parsed.policy, policyStore.get());
-    if (broken) {
-      return context.json({ error: broken.error, rule: broken.rule }, 400);
-    }
-
-    const rawLimit = body?.limit;
-    let limit = 200;
-    if (rawLimit !== undefined) {
-      if (
-        typeof rawLimit !== "number" ||
-        !Number.isInteger(rawLimit) ||
-        rawLimit < 1 ||
-        rawLimit > 500
-      ) {
-        return context.json(
-          { error: "limit must be a whole number between 1 and 500." },
-          400,
+    const res = await replayComputerPolicy(
+      policyStore,
+      auditReader,
+      body?.policy,
+      body?.limit,
+    );
+    return res.ok
+      ? context.json({ report: res.report })
+      : context.json(
+          { error: res.error, ...("rule" in res ? { rule: res.rule } : {}) },
+          res.status,
         );
-      }
-      limit = rawLimit;
-    }
-
-    const { events } = await auditReader.list({
-      limit,
-      eventType: REPLAYABLE_EVENT_TYPES.join(","),
-      targetType: REPLAYABLE_TARGET_TYPES.join(","),
-    });
-
-    return context.json({
-      report: dryRunAgainstHistory(parsed.policy, events),
-    });
   });
 }

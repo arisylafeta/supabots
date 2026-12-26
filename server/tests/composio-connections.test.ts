@@ -4433,7 +4433,7 @@ test("a re-check that answers records the connection verified, with the action i
       ),
     );
   expect(row.verified).toBe(true);
-  expect(row.verifiedAt?.toISOString()).toBe(answer.verifiedAt);
+  expect(row.verifiedAt?.toISOString() ?? null).toBe(answer.verifiedAt);
   // And the action this press spent, written down beside the flag it earned. A re-check is the
   // second of the two writers that can put a name here, and a row must not be able to tell which of
   // them wrote it apart from by its date.

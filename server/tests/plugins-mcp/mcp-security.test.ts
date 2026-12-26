@@ -283,8 +283,12 @@ describe("MCP tool fingerprinting & rug-pull drift guard", () => {
     const curatedEntry: CatalogueEntry = {
       key: "curated-notes",
       title: "Curated Notes",
+      vendor: "Curated",
+      summary: "Curated notes",
       host: null,
-      auth: { kind: "shared-token", placeholder: "tok" },
+      path: "/mcp",
+      docsUrl: "https://example.test",
+      auth: { kind: "deployment-bearer" },
       transport: "mcp",
       writeTools: ["delete_note"],
     };
@@ -682,7 +686,7 @@ describe("Broker decoupling, transport registry, tombstones & static hygiene", (
   test("grant-translate.ts serves 410 Gone on /grants/translate & /grants/replay for admins and 403 for non-admins", async () => {
     const asRole =
       (
-        role: "admin" | "member",
+        role: "admin" | "user",
       ): MiddlewareHandler<{ Variables: AppVariables }> =>
       async (c, next) => {
         c.set("actor", { id: "actor-1", email: "a@example.com", role });
@@ -715,7 +719,7 @@ describe("Broker decoupling, transport registry, tombstones & static hygiene", (
     expect(replayRes.status).toBe(410);
 
     const memberApp = createAppGrantDraftRoutes({
-      requireUser: asRole("member"),
+      requireUser: asRole("user"),
     });
     const forbiddenTranslate = await memberApp.request(
       "/for/bot-1/apps/gmail/grants/translate",

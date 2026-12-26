@@ -1,9 +1,8 @@
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
-import {
-  deleteLinkedAccount,
-  linkAccount,
-} from "@/lib/api/generated/linked-accounts/linked-accounts";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { deleteLinkedAccount, linkAccount } from "@/lib/api/domains/models";
+import { invMut, once } from "@/lib/api/every-page";
+import type { SlackLinkCode as ApiSlackLinkCode } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { identityKeys } from "./queries";
 
@@ -12,12 +11,7 @@ const UNLINK_FALLBACK = "The account could not be disconnected";
 /** The API's code for "no such link". */
 export const LINKED_ACCOUNT_NOT_FOUND = "LINKED_ACCOUNT_NOT_FOUND";
 
-/**
- * Whether a refusal says the link is already gone: the API's own 404, `LINKED_ACCOUNT_NOT_FOUND`.
- * Removed in another tab, or by a retry after a failed audit write, which is what the person asked
- * for, so it is success. Any other 404 (a proxy, a missing route, an SPA fallback page) says nothing
- * about the link and is a failure: the credential may still be live.
- */
+/** True only for the API's own 404 `LINKED_ACCOUNT_NOT_FOUND`. */
 export function alreadyUnlinked(error: unknown): boolean {
   return (
     error instanceof ClientError &&
@@ -26,33 +20,25 @@ export function alreadyUnlinked(error: unknown): boolean {
   );
 }
 
-export function unlinkMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (id: string): Promise<void> => {
+export const unlinkMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [identityKeys.links()],
+    async (id: string): Promise<void> => {
       try {
-        await deleteLinkedAccount(
-          organizationId(),
-          "me",
-          id,
-          { "Idempotency-Key": idempotencyKey() },
-          { fallback: UNLINK_FALLBACK },
-        );
+        await deleteLinkedAccount(organizationId(), "me", id, once(), {
+          fallback: UNLINK_FALLBACK,
+        });
       } catch (error) {
         if (alreadyUnlinked(error)) return;
         throw error;
       }
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: identityKeys.links() }),
-  });
-}
+    "settled",
+  );
 
 /** A one-time code the person sends to the bot in Slack to link their account. */
-export type SlackLinkCode = {
-  code: string;
-  expiresAt: string;
-  instruction: string;
-};
+export type SlackLinkCode = Omit<ApiSlackLinkCode, "provider">;
 
 const SLACK_CODE_FAILED = "Could not create a Slack link code";
 
@@ -63,7 +49,7 @@ export function issueSlackCodeMutationOptions() {
         organizationId(),
         "me",
         { provider: "slack" },
-        { "Idempotency-Key": idempotencyKey() },
+        once(),
         { fallback: SLACK_CODE_FAILED },
       );
       if (started.provider !== "slack") throw new Error(SLACK_CODE_FAILED);
@@ -78,11 +64,7 @@ export function issueSlackCodeMutationOptions() {
 
 const CONNECT_GITHUB_FAILED = "Could not start connecting GitHub. Try again.";
 
-/**
- * The only address the browser will follow after asking to connect GitHub: the OAuth authorize page
- * on github.com over https. Anything else — a missing envelope, `javascript:`, another host — is a
- * broken or tampered response, and navigating to it would hand the person to somewhere else.
- */
+/** Validates that a GitHub OAuth redirect points strictly to https://github.com/login/oauth/authorize. */
 export function githubAuthorizationUrl(value: unknown): string {
   const candidate =
     value && typeof value === "object"
@@ -109,13 +91,12 @@ export function githubAuthorizationUrl(value: unknown): string {
 export function connectGithubMutationOptions() {
   return mutationOptions({
     mutationFn: async (): Promise<string> =>
-      // Checked, whatever the answer says: the browser follows it.
       githubAuthorizationUrl(
         await linkAccount(
           organizationId(),
           "me",
           { provider: "github" },
-          { "Idempotency-Key": idempotencyKey() },
+          once(),
           { fallback: CONNECT_GITHUB_FAILED },
         ),
       ),

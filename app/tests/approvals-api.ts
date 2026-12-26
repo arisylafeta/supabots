@@ -9,8 +9,10 @@
  */
 
 import type { ZodType } from "zod";
-import * as ruleContract from "../src/lib/api/generated/approval-rules/approval-rules.zod";
-import * as contract from "../src/lib/api/generated/approvals/approvals.zod";
+import {
+  approvalContracts as contract,
+  approvalRuleContracts as ruleContract,
+} from "./support/api-contracts";
 
 /**
  * The Response a real `fetch` returns. Read before any test registers happy-dom, as each test file

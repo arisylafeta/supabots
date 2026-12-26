@@ -1,33 +1,12 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
-import { listPeople } from "@/lib/api/generated/people/people";
+import { listPeople } from "@/lib/api/domains/people";
+import type { Person as ApiPerson } from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 import { knownRole } from "@/lib/auth/roles";
 
-/**
- * Somebody who has signed in to this deployment.
- *
- * People are here because they signed in, not because they were invited: the identity provider
- * decides who exists, and this screen decides what they may do once they are here.
- */
-export type Person = {
-  id: string;
-  email: string;
-  name: string | null;
-  image: string | null;
-  /** Their role as a member of the organization. Nobody is an owner yet. */
+/** Somebody who has signed in to this deployment. */
+export type Person = Omit<ApiPerson, "role" | "needsName" | "onboarding"> & {
   role: "owner" | "admin" | "member";
-  /** The providers they have arrived through. More than one is normal mid-migration. */
-  providers: string[];
-  lastSignedInAt: string | null;
-  /** Whether an administrator has removed them. They keep their row and their history. */
-  revoked: boolean;
-  /**
-   * Whether the deployment's configuration fixes their role.
-   *
-   * The server's verdict, rendered rather than recomputed here: this screen does not know what is in
-   * `INITIAL_ADMIN_EMAILS` and should not try to work it out from anything else.
-   */
-  configuredAdmin: boolean;
 };
 
 /**

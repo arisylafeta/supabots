@@ -289,9 +289,16 @@ export default defineConfig({
     tailwindcss(),
   ],
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      {
+        find: "@/lib/api/generated",
+        replacement: path.resolve(__dirname, "./src/lib/api/compat"),
+      },
+      {
+        find: "@",
+        replacement: path.resolve(__dirname, "./src"),
+      },
+    ],
   },
   /*
    * The release this build is made for, which an error report from the app carries

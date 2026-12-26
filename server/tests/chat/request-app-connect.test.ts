@@ -124,7 +124,6 @@ function createRouteHarness(options: {
         message: initialMessages[0]!,
       };
     },
-    stopRunCas: async () => null,
     sweepStaleRuns: async () => [],
   };
 

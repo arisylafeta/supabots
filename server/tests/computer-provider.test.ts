@@ -557,6 +557,7 @@ describe("building the sandbox provider", () => {
         provider: "sandbox",
         namespace: "openbot",
         idleAfterMs: 60_000,
+        allowPrivateHosts: false,
         templateFile: "/nowhere/sandbox-template.json",
       });
 

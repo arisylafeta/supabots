@@ -4,15 +4,15 @@ import {
   connectSharedApp,
   recheckConnection,
   recheckSharedConnection,
-} from "@/lib/api/generated/connections/connections";
+} from "@/lib/api/domains/connections";
+import { invMut, once } from "@/lib/api/every-page";
 import type {
   ConnectionStart as ApiConnectionStart,
   ConnectAppRequest,
-} from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { desktopShell } from "@/lib/desktop/shell";
-import { invalidatePlugins } from "./grant-mutations";
-import type { BrokerField } from "./types";
+import { type BrokerField, pluginKeys } from "./types";
 
 /**
  * Connection-start helpers and typed API-key brokered connection mutations.
@@ -65,7 +65,7 @@ export function startConnect(
     values?: Record<string, string>;
   },
 ): Promise<ApiConnectionStart> {
-  const headers = { "Idempotency-Key": idempotencyKey() };
+  const headers = once();
   const options = { fallback: press.fallback };
   if (press.shared)
     return connectSharedApp(
@@ -130,21 +130,23 @@ export function brokeredConnectionFieldsMutationOptions(
  * Finish a key-based connection with what the person typed, erasing the typed values in `finally`
  * so credentials never linger in mutation state.
  */
-export function connectBrokeredWithFieldsMutationOptions(
-  queryClient: QueryClient,
+export const connectBrokeredWithFieldsMutationOptions = (
+  qc: QueryClient,
   returnTo: "settings" | "admin" = "settings",
   shared = false,
-) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+) =>
+  invMut(
+    qc,
+    [pluginKeys.all],
+    async (v: {
       serverId: string;
       values: Record<string, string>;
     }): Promise<BrokeredKeyConnection> => {
       try {
-        const start = await startConnect(variables.serverId, {
+        const start = await startConnect(v.serverId, {
           returnTo,
           shared,
-          values: variables.values,
+          values: v.values,
           fallback: "Couldn't connect that account.",
         });
         return start.next === "connected"
@@ -156,36 +158,36 @@ export function connectBrokeredWithFieldsMutationOptions(
           : { connected: false, verified: false, probe: null };
       } finally {
         // Taken or refused, the request is over and this copy has nothing left to do.
-        variables.values = {};
+        v.values = {};
       }
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+    "settled",
+  );
 
 /**
  * Spend one read-only call at the vendor to find out whether a key still works.
  */
-export function recheckBrokeredConnectionMutationOptions(
-  queryClient: QueryClient,
+export const recheckBrokeredConnectionMutationOptions = (
+  qc: QueryClient,
   shared = false,
-) {
-  return mutationOptions({
-    mutationFn: async (serverId: string): Promise<BrokeredKeyCheck> => {
-      const headers = { "Idempotency-Key": idempotencyKey() };
+) =>
+  invMut(
+    qc,
+    [pluginKeys.all],
+    async (serverId: string): Promise<BrokeredKeyCheck> => {
       const options = { fallback: "Couldn't check that connection." };
       const check = shared
         ? await recheckSharedConnection(
             organizationId(),
             serverId,
-            headers,
+            once(),
             options,
           )
         : await recheckConnection(
             organizationId(),
             "me",
             serverId,
-            headers,
+            once(),
             options,
           );
       return {
@@ -194,6 +196,5 @@ export function recheckBrokeredConnectionMutationOptions(
         probe: check.checkedAction,
       };
     },
-    onSettled: () => invalidatePlugins(queryClient),
-  });
-}
+    "settled",
+  );

@@ -1,4 +1,4 @@
-import { routeConversationMessage } from "@/lib/api/generated/conversations/conversations";
+import { routeConversationMessage } from "@/lib/api/domains/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 

@@ -3,18 +3,20 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
-import { listDeliveries } from "@/lib/api/generated/deliveries/deliveries";
 import {
   confirmPhoneDestination,
   deleteDestination,
+  deleteDevice,
   linkChatDestination,
+  listDeliveries,
   listDestinations,
+  listDevices,
+  listNotificationTransports,
   verifyPhoneDestination,
-} from "@/lib/api/generated/destinations/destinations";
-import { deleteDevice, listDevices } from "@/lib/api/generated/devices/devices";
-import type { Delivery, Destination, Device } from "@/lib/api/generated/model";
-import { listNotificationTransports } from "@/lib/api/generated/notification-settings/notification-settings";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/deliveries";
+import { allPages, invMut, once } from "@/lib/api/every-page";
+import type { Delivery, Destination, Device } from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import type { UpdateTransport } from "@/lib/bot-lifecycle/queries";
 import { ClientError } from "@/lib/client";
 
@@ -40,66 +42,35 @@ export const deliveryKeys = {
 const ME = "me";
 const FALLBACK = "Could not load reachability";
 
-/** Every page of a list that holds a handful at most, so a screen reads it whole. */
-async function everyPage<T>(
-  page: (cursor: string | undefined) => Promise<{
-    items: T[];
-    nextCursor: string | null;
-  }>,
-): Promise<T[]> {
-  const all: T[] = [];
-  let cursor: string | undefined;
-  do {
-    const next = await page(cursor);
-    all.push(...next.items);
-    cursor = next.nextCursor ?? undefined;
-  } while (cursor);
-  return all;
-}
-
-const paging = (cursor: string | undefined) => ({
-  limit: 100,
-  ...(cursor ? { cursor } : {}),
-});
-
 /** Where the person's conversations continue now, the first connected first. */
-export function destinationsQueryOptions() {
-  return queryOptions({
+export const destinationsQueryOptions = () =>
+  queryOptions({
     queryKey: deliveryKeys.destinations,
     queryFn: ({ signal }): Promise<Destination[]> =>
-      everyPage(async (cursor) => {
-        const page = await listDestinations(
-          organizationId(),
-          ME,
-          paging(cursor),
-          { signal, fallback: FALLBACK },
-        );
-        return { items: page.destinations, nextCursor: page.nextCursor };
-      }),
+      allPages("destinations", (p) =>
+        listDestinations(organizationId(), ME, p, {
+          signal,
+          fallback: FALLBACK,
+        }),
+      ),
     // A Slack or Teams link is finished from the chat app, so the list is read again until it shows.
     refetchInterval: 10_000,
   });
-}
 
 /** The person's phones that get push notifications. */
-export function devicesQueryOptions() {
-  return queryOptions({
+export const devicesQueryOptions = () =>
+  queryOptions({
     queryKey: deliveryKeys.devices,
     queryFn: ({ signal }): Promise<Device[]> =>
-      everyPage(async (cursor) => {
-        const page = await listDevices(organizationId(), ME, paging(cursor), {
-          signal,
-          fallback: FALLBACK,
-        });
-        return { items: page.devices, nextCursor: page.nextCursor };
-      }),
+      allPages("devices", (p) =>
+        listDevices(organizationId(), ME, p, { signal, fallback: FALLBACK }),
+      ),
     refetchInterval: 10_000,
   });
-}
 
 /** The hundred newest things sent to the person outside OpenBot. */
-export function deliveriesQueryOptions() {
-  return queryOptions({
+export const deliveriesQueryOptions = () =>
+  queryOptions({
     queryKey: deliveryKeys.deliveries,
     queryFn: async ({ signal }): Promise<Delivery[]> =>
       (
@@ -112,25 +83,19 @@ export function deliveriesQueryOptions() {
       ).deliveries,
     refetchInterval: 10_000,
   });
-}
 
 /** Which of push, Slack, Teams and text messages this deployment has set up. */
-export function transportsQueryOptions() {
-  return queryOptions({
+export const transportsQueryOptions = () =>
+  queryOptions({
     queryKey: deliveryKeys.transports,
     queryFn: async ({ signal }): Promise<Transports> => {
-      const offered = await everyPage(async (cursor) => {
-        const page = await listNotificationTransports(
-          organizationId(),
-          paging(cursor),
-          { signal, fallback: FALLBACK },
-        );
-        return {
-          items: page.notificationTransports,
-          nextCursor: page.nextCursor,
-        };
-      });
-      const set = new Set(offered.map((transport) => transport.id));
+      const offered = await allPages("notificationTransports", (p) =>
+        listNotificationTransports(organizationId(), p, {
+          signal,
+          fallback: FALLBACK,
+        }),
+      );
+      const set = new Set(offered.map((t) => t.id));
       return {
         push: set.has("push"),
         slack: set.has("slack"),
@@ -141,7 +106,6 @@ export function transportsQueryOptions() {
     // Set where OpenBot runs and read at its start, so it doesn't change while a screen is open.
     staleTime: 60_000,
   });
-}
 
 /** A one-time `link <code>` message for the OpenBot app in Slack or Teams. */
 export type ChatLink = {
@@ -165,7 +129,7 @@ export async function startChatLink(target: {
       conversationId: target.channelId,
       botId: target.agentId,
     },
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     {
       fallback: `Could not start linking ${target.platform === "teams" ? "Teams" : "Slack"}`,
     },
@@ -187,21 +151,20 @@ export async function startSms(target: {
       conversationId: target.channelId,
       botId: target.agentId,
     },
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     { fallback: "Could not verify this phone" },
   );
   return verification.verificationId;
 }
 
-export function confirmSms(challengeId: string, code: string) {
-  return confirmPhoneDestination(
+export const confirmSms = (challengeId: string, code: string) =>
+  confirmPhoneDestination(
     organizationId(),
     ME,
     { verificationId: challengeId, code },
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     { fallback: "Could not confirm this phone" },
   );
-}
 
 /** Something already gone is done: the API answers it as not found. */
 async function gone(remove: () => Promise<unknown>) {
@@ -213,72 +176,44 @@ async function gone(remove: () => Promise<unknown>) {
   }
 }
 
-export function removeDeliveryBinding(id: string) {
-  return gone(() =>
-    deleteDestination(
-      organizationId(),
-      ME,
-      id,
-      { "Idempotency-Key": idempotencyKey() },
-      { fallback: "Could not disconnect" },
-    ),
+export const removeDeliveryBinding = (id: string) =>
+  gone(() =>
+    deleteDestination(organizationId(), ME, id, once(), {
+      fallback: "Could not disconnect",
+    }),
   );
-}
 
-export function removePushDevice(id: string) {
-  return gone(() =>
-    deleteDevice(
-      organizationId(),
-      ME,
-      id,
-      { "Idempotency-Key": idempotencyKey() },
-      { fallback: "Could not remove this device" },
-    ),
+export const removePushDevice = (id: string) =>
+  gone(() =>
+    deleteDevice(organizationId(), ME, id, once(), {
+      fallback: "Could not remove this device",
+    }),
   );
-}
 
-export function removePushDeviceMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: removePushDevice,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.devices }),
-  });
-}
+export const removePushDeviceMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [deliveryKeys.devices], removePushDevice, "settled");
 
-export function removeDeliveryBindingMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: removeDeliveryBinding,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.destinations }),
-  });
-}
+export const removeDeliveryBindingMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [deliveryKeys.destinations], removeDeliveryBinding);
 
 /**
  * Ask for a one-time `link <code>` message. No `queryClient`: nothing is linked until the code is
  * sent from Slack or Teams, so nothing cached has changed yet and there is nothing to invalidate.
  */
-export function startChatLinkMutationOptions() {
-  return mutationOptions({ mutationFn: startChatLink });
-}
+export const startChatLinkMutationOptions = () =>
+  mutationOptions({ mutationFn: startChatLink });
 
 /**
  * Text a verification code to a phone. No `queryClient`, for the same reason as a link message: the
  * phone is not connected until the code comes back through `confirmSms`.
  */
-export function startSmsMutationOptions() {
-  return mutationOptions({ mutationFn: startSms });
-}
+export const startSmsMutationOptions = () =>
+  mutationOptions({ mutationFn: startSms });
 
-export function confirmSmsMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: ({
-      challengeId,
-      code,
-    }: {
-      challengeId: string;
-      code: string;
-    }) => confirmSms(challengeId, code),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: deliveryKeys.destinations }),
-  });
-}
+export const confirmSmsMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [deliveryKeys.destinations],
+    ({ challengeId, code }: { challengeId: string; code: string }) =>
+      confirmSms(challengeId, code),
+  );

@@ -15,7 +15,8 @@ import {
 import { extensionIdFromOrigin } from "@openbot/shared/recorder-extension";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { type AuditStore, DEPLOYMENT_INITIATOR } from "../audit";
+import { DEPLOYMENT_INITIATOR } from "../audit/events";
+import type { AuditStore } from "../audit/sink";
 import type { AppVariables, AuthenticatedActor } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { recorderAudit, recorderConnected } from "./connected";
@@ -68,11 +69,16 @@ const smallBody = bodyLimit({
     context.json({ error: "That request is too large." }, 413),
 });
 
-export function createRecorderRoutes(deps: RecorderRouteDeps) {
-  const routes = new Hono<{ Variables: RecorderVariables }>();
+const fail = <S extends 400 | 401 | 403 | 404 | 429 | 500 | 503>(
+  status: S,
+  error: string,
+) => ({ ok: false as const, status, error });
+
+export function createRecorderOps(
+  deps: Omit<RecorderRouteDeps, "requireUser" | "requireRecorder">,
+) {
   const audit = recorderAudit(deps.auditStore);
 
-  /** Ends the connection with its row (connections.ts); `failed` when either could not be written, and then neither was. */
   async function revokeWithRow(
     userId: string,
     connectionId: string,
@@ -85,7 +91,6 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
         JSON.stringify({
           type: "recorder-revoke-failed",
           reason,
-          // A failed query's message carries the values bound to it: never logged.
           error: reasonWithoutStatement(error),
         }),
       );
@@ -93,26 +98,17 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
     }
   }
 
-  routes.post(
-    "/connect-codes",
-    deps.requireUser,
-    jsonOnly,
-    smallBody,
-    async (context) => {
-      const body = connectCodeRequestSchema.safeParse(
-        await context.req.json().catch(() => null),
-      );
-      if (!body.success) {
-        return context.json(
-          { error: "Choose how this browser connects." },
-          400,
-        );
-      }
-      const sealed = await deps.sealOrganizationSession(
-        context.req.header("cookie"),
-      );
+  return {
+    async mintCode(
+      userId: string,
+      rawBody: unknown,
+      cookieHeader: string | undefined,
+    ) {
+      const body = connectCodeRequestSchema.safeParse(rawBody);
+      if (!body.success) return fail(400, "Choose how this browser connects.");
+      const sealed = await deps.sealOrganizationSession(cookieHeader);
       const minted = await deps.connections.mintCode(
-        context.var.actor.id,
+        userId,
         body.data.via,
         sealed,
       );
@@ -120,266 +116,262 @@ export function createRecorderRoutes(deps: RecorderRouteDeps) {
         await audit({
           eventType: "recorder.connect_refused",
           targetType: "recorder_connection",
-          actorUserId: context.var.actor.id,
+          actorUserId: userId,
           payload: { reason: "too_many_codes", via: body.data.via },
         });
-        return context.json(
-          {
-            error:
-              "Too many connection codes were asked for at once. Wait a few minutes and try again.",
-          },
+        return fail(
           429,
+          "Too many connection codes were asked for at once. Wait a few minutes and try again.",
         );
       }
-      return context.json(minted, 201);
+      return { ok: true as const, data: minted };
     },
-  );
 
-  // The code is the credential here, so the only gate is who is asking: Chrome sets Origin and a page cannot forge it.
-  routes.post("/connections", jsonOnly, smallBody, async (context) => {
-    const origin = context.req.header("origin");
-    const extensionId = extensionIdFromOrigin(
-      origin,
-      deps.allowedExtensionIds(),
-    );
-    if (!extensionId) {
-      await audit({
-        eventType: "recorder.connect_refused",
-        targetType: "recorder_connection",
-        initiator: DEPLOYMENT_INITIATOR,
-        payload: { reason: "origin", origin: origin ?? null },
-      });
-      return context.json(
-        {
-          error: "Only the Supabots Recorder extension can finish connecting.",
-        },
-        403,
+    async exchange(origin: string | undefined, rawBody: unknown) {
+      const extensionId = extensionIdFromOrigin(
+        origin,
+        deps.allowedExtensionIds(),
       );
-    }
-    const body = exchangeRequestSchema.safeParse(
-      await context.req.json().catch(() => null),
-    );
-    if (!body.success) {
-      return context.json(
-        { error: "The connection request was not complete." },
-        400,
-      );
-    }
-    let made: Awaited<ReturnType<RecorderConnectionStore["exchange"]>>;
-    try {
-      made = await deps.connections.exchange({
-        code: body.data.code,
-        label: body.data.label,
-        installId: body.data.installId,
-        extensionId,
-      });
-    } catch (error) {
-      // The connection and its row are written together, so neither was: the code still stands, to be tried again.
-      console.error(
-        JSON.stringify({
-          type: "recorder-connect-failed",
-          error: reasonWithoutStatement(error),
-        }),
-      );
-      return context.json(
-        { error: "This browser could not be connected. Try again." },
-        500,
-      );
-    }
-    if (!made) {
-      // Unknown, expired and already used look the same here: a used or expired code is deleted.
-      await audit({
-        eventType: "recorder.connect_refused",
-        targetType: "recorder_connection",
-        initiator: DEPLOYMENT_INITIATOR,
-        payload: {
-          reason: "code",
-          extensionId,
-          installId: body.data.installId,
-        },
-      });
-      return context.json(
-        {
-          error:
-            "This connection code has expired or was already used. Choose Connect this browser in Supabots again.",
-        },
-        400,
-      );
-    }
-    recorderConnected({ userId: made.userId, onConnected: deps.onConnected });
-    const user = await deps.user(made.userId);
-    if (!user) {
-      return context.json(
-        { error: "This person could not be found. Try again." },
-        500,
-      );
-    }
-    const answer: ExchangeResponse = {
-      token: made.token,
-      connection: made.connection,
-      user,
-    };
-    return context.json(answer, 201);
-  });
-
-  // Settings, Browsers, which asks again while it is open: each live connection, and whether its Recorder is recording
-  // now by its own latest report, which a recording sends every 30 s. Its last use cannot say so: a recording streams to
-  // the gateway, and reaches OpenBot only with those reports.
-  routes.get("/connections", deps.requireUser, async (context) => {
-    const now = Date.now();
-    const answer: RecorderConnectionsResponse = {
-      connections: (await deps.connections.reporting(context.var.actor.id)).map(
-        ({ activity, activityAt, ...connection }) => ({
-          ...connection,
-          recording:
-            activity !== null &&
-            activity.phase !== "idle" &&
-            activityAt !== null &&
-            now - activityAt.getTime() <= RECORDER_ACTIVITY_STALE_MS,
-        }),
-      ),
-      extensionIds: deps.allowedExtensionIds(),
-    };
-    return context.json(answer);
-  });
-
-  routes.get("/recordings", deps.requireUser, async (context) => {
-    if (!deps.recordings) {
-      return context.json({ error: "Recordings are not available here." }, 503);
-    }
-    try {
-      return context.json(
-        await deps.recordings.list(
-          context.var.actor.id,
-          context.req.query("cursor") ?? null,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof InvalidCursorError) {
-        return context.json(
-          {
-            error:
-              "That page of recordings doesn't exist. Go back to the first page.",
+      if (!extensionId) {
+        await audit({
+          eventType: "recorder.connect_refused",
+          targetType: "recorder_connection",
+          initiator: DEPLOYMENT_INITIATOR,
+          payload: { reason: "origin", origin: origin ?? null },
+        });
+        return fail(
+          403,
+          "Only the Supabots Recorder extension can finish connecting.",
+        );
+      }
+      const body = exchangeRequestSchema.safeParse(rawBody);
+      if (!body.success)
+        return fail(400, "The connection request was not complete.");
+      let made: Awaited<ReturnType<RecorderConnectionStore["exchange"]>>;
+      try {
+        made = await deps.connections.exchange({ ...body.data, extensionId });
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            type: "recorder-connect-failed",
+            error: reasonWithoutStatement(error),
+          }),
+        );
+        return fail(500, "This browser could not be connected. Try again.");
+      }
+      if (!made) {
+        await audit({
+          eventType: "recorder.connect_refused",
+          targetType: "recorder_connection",
+          initiator: DEPLOYMENT_INITIATOR,
+          payload: {
+            reason: "code",
+            extensionId,
+            installId: body.data.installId,
           },
+        });
+        return fail(
           400,
+          "This connection code has expired or was already used. Choose Connect this browser in Supabots again.",
         );
       }
-      throw error;
-    }
-  });
+      recorderConnected({ userId: made.userId, onConnected: deps.onConnected });
+      const user = await deps.user(made.userId);
+      if (!user) return fail(500, "This person could not be found. Try again.");
+      const answer: ExchangeResponse = {
+        token: made.token,
+        connection: made.connection,
+        user,
+      };
+      return { ok: true as const, data: answer };
+    },
 
-  // Declared before `:id`, or "current" would be taken for a connection id.
-  routes.delete(
-    "/connections/current",
-    deps.requireRecorder,
-    async (context) => {
-      const connectionId = context.var.recorderConnectionId;
-      if (!connectionId) {
-        return context.json({ error: "This browser is not connected." }, 404);
+    async listConnections(
+      userId: string,
+    ): Promise<RecorderConnectionsResponse> {
+      const now = Date.now();
+      return {
+        connections: (await deps.connections.reporting(userId)).map(
+          ({ activity, activityAt, ...connection }) => ({
+            ...connection,
+            recording:
+              activity !== null &&
+              activity.phase !== "idle" &&
+              activityAt !== null &&
+              now - activityAt.getTime() <= RECORDER_ACTIVITY_STALE_MS,
+          }),
+        ),
+        extensionIds: deps.allowedExtensionIds(),
+      };
+    },
+
+    async listRecordings(userId: string, cursor: string | null) {
+      if (!deps.recordings)
+        return fail(503, "Recordings are not available here.");
+      try {
+        return {
+          ok: true as const,
+          data: await deps.recordings.list(userId, cursor),
+        };
+      } catch (error) {
+        if (error instanceof InvalidCursorError)
+          return fail(
+            400,
+            "That page of recordings doesn't exist. Go back to the first page.",
+          );
+        throw error;
       }
-      const revoked = await revokeWithRow(
-        context.var.actor.id,
-        connectionId,
-        "disconnected",
+    },
+
+    async disconnectCurrent(userId: string, connectionId: string | undefined) {
+      if (!connectionId) return fail(404, "This browser is not connected.");
+      const revoked = await revokeWithRow(userId, connectionId, "disconnected");
+      if (revoked === "failed")
+        return fail(500, "This browser could not be disconnected. Try again.");
+      return revoked
+        ? { ok: true as const }
+        : fail(404, "This browser is not connected.");
+    },
+
+    async revokeConnection(userId: string, connectionId: string) {
+      const revoking = (await deps.connections.list(userId)).find(
+        (c) => c.id === connectionId,
       );
-      if (revoked === "failed") {
-        return context.json(
-          { error: "This browser could not be disconnected. Try again." },
-          500,
+      if (!revoking) return fail(404, "That connection was not found.");
+      const revoked = await revokeWithRow(userId, connectionId, "revoked");
+      if (revoked === "failed")
+        return fail(500, "That browser could not be disconnected. Try again.");
+      if (!revoked) return fail(404, "That connection was not found.");
+      await deps.onRevoked?.(userId, revoking);
+      return { ok: true as const };
+    },
+
+    async me(
+      actor: AuthenticatedActor,
+      connectionId: string | undefined,
+    ): Promise<RecorderMe> {
+      const user = (await deps.user(actor.id)) ?? {
+        id: actor.id,
+        email: actor.email,
+        name: actor.name?.trim() || actor.email,
+      };
+      return { user, connectionId: connectionId ?? "" };
+    },
+
+    async reportActivity(
+      userId: string,
+      connectionId: string | undefined,
+      rawBody: unknown,
+    ) {
+      const body = recorderActivitySchema.safeParse(rawBody);
+      if (!body.success)
+        return fail(
+          400,
+          "That report of what is being recorded was not complete.",
         );
+      if (
+        !connectionId ||
+        !(await deps.connections.reportActivity(
+          userId,
+          connectionId,
+          body.data,
+        ))
+      ) {
+        return {
+          ...fail(
+            401,
+            "This browser is no longer connected to Supabots. Connect it again.",
+          ),
+          code: RECORDER_SIGNED_OUT,
+          reason: "revoked" as const,
+        };
       }
-      if (!revoked) {
-        return context.json({ error: "This browser is not connected." }, 404);
-      }
-      return context.body(null, 204);
+      return { ok: true as const };
+    },
+  };
+}
+
+export function createRecorderRoutes(deps: RecorderRouteDeps) {
+  const routes = new Hono<{ Variables: RecorderVariables }>();
+  const ops = createRecorderOps(deps);
+
+  routes.post(
+    "/connect-codes",
+    deps.requireUser,
+    jsonOnly,
+    smallBody,
+    async (c) => {
+      const res = await ops.mintCode(
+        c.var.actor.id,
+        await c.req.json().catch(() => null),
+        c.req.header("cookie"),
+      );
+      return res.ok
+        ? c.json(res.data, 201)
+        : c.json({ error: res.error }, res.status);
     },
   );
-
-  // The Recorder's own Disconnect above is not passed on: the browser that would be told is the one that asked, and it
-  // forgets its connection itself, as the person's Disconnect rather than a sign-out.
-  routes.delete("/connections/:id", deps.requireUser, async (context) => {
-    const userId = context.var.actor.id;
-    const connectionId = context.req.param("id");
-    const revoking = (await deps.connections.list(userId)).find(
-      (connection) => connection.id === connectionId,
+  routes.post("/connections", jsonOnly, smallBody, async (c) => {
+    const res = await ops.exchange(
+      c.req.header("origin"),
+      await c.req.json().catch(() => null),
     );
-    if (!revoking) {
-      return context.json({ error: "That connection was not found." }, 404);
-    }
-    const revoked = await revokeWithRow(userId, connectionId, "revoked");
-    if (revoked === "failed") {
-      return context.json(
-        { error: "That browser could not be disconnected. Try again." },
-        500,
-      );
-    }
-    if (!revoked) {
-      return context.json({ error: "That connection was not found." }, 404);
-    }
-    await deps.onRevoked?.(userId, revoking);
-    return context.body(null, 204);
+    return res.ok
+      ? c.json(res.data, 201)
+      : c.json({ error: res.error }, res.status);
   });
-
-  routes.get("/me", deps.requireRecorder, async (context) => {
-    const actor = context.var.actor;
-    const user = (await deps.user(actor.id)) ?? {
-      id: actor.id,
-      email: actor.email,
-      name: actor.name?.trim() || actor.email,
-    };
-    const answer: RecorderMe = {
-      user,
-      connectionId: context.var.recorderConnectionId ?? "",
-    };
-    return context.json(answer);
-  });
-
-  routes.get("/learning", deps.requireRecorder, async (context) =>
-    context.json({ learning: await deps.learningSpace(context.var.actor) }),
+  routes.get("/connections", deps.requireUser, async (c) =>
+    c.json(await ops.listConnections(c.var.actor.id)),
   );
-
-  // What this browser's Recorder is doing now, which it says whenever its recording phase changes and every 30 s while
-  // one runs: the Browser button's red dot reads it (browser/routes.ts), so the dot follows a recording in the person's
-  // everyday browser as well as in the OpenBot browser. Kept against the connection, in place of the last report, and
-  // never audited: it is a heartbeat, not a decision.
+  routes.get("/recordings", deps.requireUser, async (c) => {
+    const res = await ops.listRecordings(
+      c.var.actor.id,
+      c.req.query("cursor") ?? null,
+    );
+    return res.ok ? c.json(res.data) : c.json({ error: res.error }, res.status);
+  });
+  routes.delete("/connections/current", deps.requireRecorder, async (c) => {
+    const res = await ops.disconnectCurrent(
+      c.var.actor.id,
+      c.var.recorderConnectionId,
+    );
+    return res.ok
+      ? c.body(null, 204)
+      : c.json({ error: res.error }, res.status);
+  });
+  routes.delete("/connections/:id", deps.requireUser, async (c) => {
+    const res = await ops.revokeConnection(c.var.actor.id, c.req.param("id"));
+    return res.ok
+      ? c.body(null, 204)
+      : c.json({ error: res.error }, res.status);
+  });
+  routes.get("/me", deps.requireRecorder, async (c) =>
+    c.json(await ops.me(c.var.actor, c.var.recorderConnectionId)),
+  );
+  routes.get("/learning", deps.requireRecorder, async (c) =>
+    c.json({ learning: await deps.learningSpace(c.var.actor) }),
+  );
   routes.post(
     "/activity",
     deps.requireRecorder,
     jsonOnly,
     smallBody,
-    async (context) => {
-      const body = recorderActivitySchema.safeParse(
-        await context.req.json().catch(() => null),
+    async (c) => {
+      const res = await ops.reportActivity(
+        c.var.actor.id,
+        c.var.recorderConnectionId,
+        await c.req.json().catch(() => null),
       );
-      if (!body.success) {
-        return context.json(
-          { error: "That report of what is being recorded was not complete." },
-          400,
-        );
-      }
-      const connectionId = context.var.recorderConnectionId;
-      // Revoked after the guard read its token: signed out, in the guard's own words, as the next request would be.
-      if (
-        !connectionId ||
-        !(await deps.connections.reportActivity(
-          context.var.actor.id,
-          connectionId,
-          body.data,
-        ))
-      ) {
-        return context.json(
-          {
-            error:
-              "This browser is no longer connected to Supabots. Connect it again.",
-            code: RECORDER_SIGNED_OUT,
-            reason: "revoked",
-          },
-          401,
-        );
-      }
-      return context.body(null, 204);
+      return res.ok
+        ? c.body(null, 204)
+        : c.json(
+            {
+              error: res.error,
+              ...("code" in res ? { code: res.code, reason: res.reason } : {}),
+            },
+            res.status,
+          );
     },
   );
-
   return routes;
 }

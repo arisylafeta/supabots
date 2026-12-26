@@ -27,11 +27,11 @@ import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import { ThemeProvider } from "@/components/theme-provider";
-import type { AiConnection } from "@/lib/api/generated/model";
+import type { AiConnection } from "@/lib/api/models";
 import {
   GetAiConnectionResponse,
   ReplaceAiConnectionBody,
-} from "@/lib/api/generated/models/models.zod";
+} from "./support/api-contracts";
 import { modelKeys } from "@/lib/models/queries";
 import { queryClient } from "@/query-client";
 import { Route as GeneralRoute } from "@/routes/_authed/settings/index";

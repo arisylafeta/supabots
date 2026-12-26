@@ -1,5 +1,5 @@
 import type { AuditFilters } from "@openbot/shared/audit-filters";
-import { askAuditEvents } from "@/lib/api/generated/audit-events/audit-events";
+import { askAuditEvents } from "@/lib/api/domains/enterprise";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 
 /** The names the server resolved for the values in a set of filters, so a chip reads as a name. */

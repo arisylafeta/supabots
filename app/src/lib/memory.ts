@@ -1,8 +1,4 @@
-import {
-  mutationOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import {
   createMemory as createMemoryOperation,
   createMemorySource,
@@ -14,7 +10,8 @@ import {
   syncMemorySource,
   updateMemory as updateMemoryOperation,
   updateMemorySource,
-} from "@/lib/api/generated/memory/memory";
+} from "@/lib/api/domains/memory";
+import { allPages, invMut, once } from "@/lib/api/every-page";
 import type {
   MemorySource as ApiMemorySource,
   MemorySourceTool as ApiMemorySourceTool,
@@ -22,9 +19,8 @@ import type {
   CreateMemorySourceRequest,
   Memory,
   UpdateMemoryRequest,
-} from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
-import { everyPage } from "@/lib/routines/queries";
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 
 /** Memory is always the signed-in person's own: the API addresses them as `me`. */
 const ME = "me";
@@ -53,13 +49,12 @@ export const memoriesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.all,
     queryFn: ({ signal }): Promise<MemoryRecord[]> =>
-      everyPage(async (params) => {
-        const page = await listMemories(organizationId(), ME, params, {
+      allPages("memories", (p) =>
+        listMemories(organizationId(), ME, p, {
           signal,
           fallback: "Could not load memory",
-        });
-        return { items: page.memories, nextCursor: page.nextCursor };
-      }),
+        }),
+      ),
   });
 
 /** Every source the person's Bots read facts in from. */
@@ -67,13 +62,12 @@ export const memorySourcesQueryOptions = () =>
   queryOptions({
     queryKey: memoryKeys.sources,
     queryFn: ({ signal }): Promise<MemorySource[]> =>
-      everyPage(async (params) => {
-        const page = await listMemorySources(organizationId(), ME, params, {
+      allPages("sources", (p) =>
+        listMemorySources(organizationId(), ME, p, {
           signal,
           fallback: "Could not load memory sources",
-        });
-        return { items: page.sources, nextCursor: page.nextCursor };
-      }),
+        }),
+      ),
     refetchInterval: 15_000,
   });
 
@@ -83,15 +77,12 @@ export const availableMemorySourcesQueryOptions = (botId: string) =>
     queryKey: memoryKeys.available(botId),
     enabled: !!botId,
     queryFn: ({ signal }): Promise<MemorySourceTool[]> =>
-      everyPage(async (params) => {
-        const page = await listMemorySourceTools(
-          organizationId(),
-          botId,
-          params,
-          { signal, fallback: "Could not load connected app actions" },
-        );
-        return { items: page.tools, nextCursor: page.nextCursor };
-      }),
+      allPages("tools", (p) =>
+        listMemorySourceTools(organizationId(), botId, p, {
+          signal,
+          fallback: "Could not load connected app actions",
+        }),
+      ),
   });
 
 export type CreateMemoryInput = Pick<
@@ -104,7 +95,7 @@ export const createMemory = (input: string | CreateMemoryInput) =>
     organizationId(),
     ME,
     typeof input === "string" ? { content: input } : input,
-    { "Idempotency-Key": idempotencyKey() },
+    once(),
     { fallback: "Could not remember this fact" },
   );
 
@@ -114,33 +105,20 @@ export type MemoryChange = Pick<
 >;
 
 export const updateMemory = (id: string, input: MemoryChange) =>
-  updateMemoryOperation(
-    organizationId(),
-    ME,
-    id,
-    input,
-    { "Idempotency-Key": idempotencyKey() },
-    { fallback: "Could not update memory" },
-  );
+  updateMemoryOperation(organizationId(), ME, id, input, once(), {
+    fallback: "Could not update memory",
+  });
 
 export const deleteMemory = (id: string) =>
-  deleteMemoryOperation(
-    organizationId(),
-    ME,
-    id,
-    { "Idempotency-Key": idempotencyKey() },
-    { fallback: "Could not forget this memory" },
-  );
+  deleteMemoryOperation(organizationId(), ME, id, once(), {
+    fallback: "Could not forget this memory",
+  });
 
 /** Start reading one of a Bot's connected apps' actions as a memory source, and read it once now. */
 export const addMemorySource = (input: CreateMemorySourceRequest) =>
-  createMemorySource(
-    organizationId(),
-    ME,
-    input,
-    { "Idempotency-Key": idempotencyKey() },
-    { fallback: "Could not add this source" },
-  );
+  createMemorySource(organizationId(), ME, input, once(), {
+    fallback: "Could not add this source",
+  });
 
 const SOURCE_FALLBACK = "Could not change this source";
 
@@ -149,7 +127,7 @@ export async function memorySourceAction(
   id: string,
   action: "sync" | "remove" | "enable" | "disable",
 ): Promise<void> {
-  const headers = { "Idempotency-Key": idempotencyKey() };
+  const headers = once();
   const options = { fallback: SOURCE_FALLBACK };
   if (action === "sync")
     await syncMemorySource(organizationId(), ME, id, headers, options);
@@ -166,42 +144,33 @@ export async function memorySourceAction(
     );
 }
 
-const settleMemory = (queryClient: QueryClient) => () =>
-  queryClient.invalidateQueries({ queryKey: memoryKeys.all });
-
-export const createMemoryMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: createMemory,
-    onSettled: settleMemory(queryClient),
-  });
-export const updateMemoryMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({ id, input }: { id: string; input: MemoryChange }) =>
+export const createMemoryMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [memoryKeys.all], createMemory, "settled");
+export const updateMemoryMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [memoryKeys.all],
+    ({ id, input }: { id: string; input: MemoryChange }) =>
       updateMemory(id, input),
-    onSettled: settleMemory(queryClient),
-  });
-export const deleteMemoryMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: deleteMemory,
-    onSettled: settleMemory(queryClient),
-  });
+    "settled",
+  );
+export const deleteMemoryMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [memoryKeys.all], deleteMemory, "settled");
 
 /** Opt a Bot in to reading one of its connected apps' actions as a memory source. */
-export const addMemorySourceMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: addMemorySource,
-    onSuccess: settleMemory(queryClient),
-  });
+export const addMemorySourceMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [memoryKeys.all], addMemorySource);
 
 /** Sync, remove, enable or disable one memory source. */
-export const memorySourceActionMutationOptions = (queryClient: QueryClient) =>
-  mutationOptions({
-    mutationFn: ({
+export const memorySourceActionMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [memoryKeys.all],
+    ({
       sourceId,
       name,
     }: {
       sourceId: string;
       name: "sync" | "remove" | "enable" | "disable";
     }) => memorySourceAction(sourceId, name),
-    onSuccess: settleMemory(queryClient),
-  });
+  );

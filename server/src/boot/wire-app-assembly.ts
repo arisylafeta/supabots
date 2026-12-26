@@ -24,7 +24,7 @@ import { createComputerCheck } from "../setup/computer-check";
 import { createPackageStatusReader } from "../tenant-package";
 import type { AppEnv } from "../transport/factory";
 import { createUserPreferencesStore } from "../user-preferences";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import { createVoiceSessionStore } from "../voice/sessions";
 import { createVoiceSummarizer } from "../voice/summary";
 import { buildCreateAppOptionsFromLegacy } from "./compat-app";
@@ -335,9 +335,6 @@ export function assembleBootApp(
   };
 
   const app = new Hono<AppEnv>();
-  mountServerModules(
-    app,
-    buildCreateAppOptionsFromLegacy(services, () => app),
-  );
+  mountServerModules(app, buildCreateAppOptionsFromLegacy(services));
   return app;
 }

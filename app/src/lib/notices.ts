@@ -1,7 +1,7 @@
 import { STAR_ON_GITHUB } from "@openbot/shared/notices";
 import type { UserPreferences } from "@openbot/shared/user-preferences";
 import type { QueryClient } from "@tanstack/react-query";
-import { recordNudgeEvent } from "@/lib/api/generated/product-events/product-events";
+import { recordNudgeEvent } from "@/lib/api/domains/deliveries";
 import { idempotencyKey } from "@/lib/api/request";
 import { authKeys } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";

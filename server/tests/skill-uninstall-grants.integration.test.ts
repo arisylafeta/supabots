@@ -23,7 +23,23 @@ const store = createPluginStore({
   brokerProvider: "composio",
   database,
   auditStore: createAuditStore(database),
-  credentials: { readSecret: async () => null },
+  credentials: {
+    readSecret: async () => null,
+    create: async () => {
+      throw new Error("unused");
+    },
+    updateSecret: async () => {
+      throw new Error("unused");
+    },
+    rotate: async () => {
+      throw new Error("unused");
+    },
+    revoke: async () => {
+      throw new Error("unused");
+    },
+    isLive: async () => false,
+    findLiveByKey: async () => null,
+  },
   encryptionKey: "x".repeat(44),
   policy: () => policy,
 });

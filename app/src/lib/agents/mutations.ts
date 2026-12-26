@@ -9,12 +9,13 @@ import {
   unpinBot,
   updateBot,
   updateBotAvatar,
-} from "@/lib/api/generated/bots/bots";
+} from "@/lib/api/domains/bots";
+import { invMut, once } from "@/lib/api/every-page";
 import type {
   CreateBotRequest,
   UpdateBotAvatarRequest,
-} from "@/lib/api/generated/model";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/models";
+import { organizationId } from "@/lib/api/request";
 import { channelKeys } from "@/lib/channels/queries";
 import { grantPlugin, revokePlugin } from "@/lib/plugins/mutations";
 import { syncBotAvatarsFromServer } from "@/lib/settings/bot-avatars";
@@ -25,121 +26,89 @@ import { type AgentProfile, agentKeys } from "./queries";
  * spec. A change sends the same fields; `harness` is read on create only.
  */
 export type AgentInput = CreateBotRequest;
-
-/**
- * A fresh key for each write a person asks for. TanStack does not retry a mutation, so each attempt
- * is a new write; a retry of the same write would reuse its key.
- */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
 /** The sentence for every write here, since they all fail the same way to a reader. */
 const FALLBACK = "Couldn't save that change to the Bot.";
+const syncBot = ({ bot }: { bot: AgentProfile }) => {
+  syncBotAvatarsFromServer([bot]);
+  return bot;
+};
 
-/** Server-derived fields are invalidated instead of patched by hand. */
-function invalidateAgents(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({ queryKey: agentKeys.all });
-}
+export const createAgentMutationOptions = (qc: QueryClient) =>
+  invMut(qc, [agentKeys.all], (input: AgentInput) =>
+    createBot(organizationId(), input, once(), { fallback: FALLBACK }).then(
+      syncBot,
+    ),
+  );
 
-export function createAgentMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (input: AgentInput): Promise<AgentProfile> => {
-      const { bot } = await createBot(organizationId(), input, once(), {
-        fallback: FALLBACK,
-      });
-      syncBotAvatarsFromServer([bot]);
-      return bot;
-    },
-    onSuccess: () => invalidateAgents(queryClient),
-  });
-}
-
-export function updateAgentMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
-      agentId: string;
-      input: AgentInput;
-    }): Promise<AgentProfile> => {
-      const { bot } = await updateBot(
-        organizationId(),
-        variables.agentId,
-        variables.input,
-        once(),
-        { fallback: FALLBACK },
-      );
-      syncBotAvatarsFromServer([bot]);
-      return bot;
-    },
+export const updateAgentMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
     // A conversation is called by its Bot's name, so a rename shows in the sidebar and the header.
-    onSuccess: () =>
-      Promise.all([
-        invalidateAgents(queryClient),
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-      ]),
-  });
-}
+    [agentKeys.all, channelKeys.all],
+    (v: { agentId: string; input: AgentInput }) =>
+      updateBot(organizationId(), v.agentId, v.input, once(), {
+        fallback: FALLBACK,
+      }).then(syncBot),
+  );
 
 /**
  * Design-only Bot avatar save, strictly serialized per Bot via TanStack Query's mutation `scope`
  * so rapid swatch clicks execute in FIFO order and never touch other profile fields.
  */
-export function updateBotAvatarMutationOptions(
-  queryClient: QueryClient,
+export const updateBotAvatarMutationOptions = (
+  qc: QueryClient,
   agentId: string,
-) {
-  return mutationOptions({
+) =>
+  mutationOptions({
     scope: { id: `bot-avatar:${agentId}` },
-    mutationFn: async (
-      input: UpdateBotAvatarRequest,
-    ): Promise<AgentProfile> => {
-      const { bot } = await updateBotAvatar(
-        organizationId(),
-        agentId,
-        input,
-        once(),
-        { fallback: FALLBACK },
-      );
-      syncBotAvatarsFromServer([bot]);
-      return bot;
-    },
-    onSuccess: () => invalidateAgents(queryClient),
+    mutationFn: (input: UpdateBotAvatarRequest) =>
+      updateBotAvatar(organizationId(), agentId, input, once(), {
+        fallback: FALLBACK,
+      }).then(syncBot),
+    onSuccess: () => qc.invalidateQueries({ queryKey: agentKeys.all }),
   });
-}
 
-export function duplicateAgentMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (agentId: string): Promise<AgentProfile> =>
+export const duplicateAgentMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [agentKeys.all],
+    async (agentId: string) =>
       (
         await duplicateBot(organizationId(), agentId, once(), {
           fallback: FALLBACK,
         })
       ).bot,
-    onSuccess: () => invalidateAgents(queryClient),
-  });
-}
+  );
 
-export function setAgentHiddenMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { agentId: string; hidden: boolean }) => {
-      const write = variables.hidden ? hideBot : unhideBot;
-      await write(organizationId(), variables.agentId, once(), {
-        fallback: FALLBACK,
-      });
+export const setAgentHiddenMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [agentKeys.all],
+    async (v: { agentId: string; hidden: boolean }) => {
+      await (v.hidden ? hideBot : unhideBot)(
+        organizationId(),
+        v.agentId,
+        once(),
+        { fallback: FALLBACK },
+      );
     },
-    onSuccess: () => invalidateAgents(queryClient),
-  });
-}
+  );
 
-export function setAgentPinnedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { agentId: string; pinned: boolean }) => {
-      const write = variables.pinned ? pinBot : unpinBot;
-      await write(organizationId(), variables.agentId, once(), {
-        fallback: FALLBACK,
-      });
+export const setAgentPinnedMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [agentKeys.all],
+    async (v: { agentId: string; pinned: boolean }) => {
+      await (v.pinned ? pinBot : unpinBot)(
+        organizationId(),
+        v.agentId,
+        once(),
+        {
+          fallback: FALLBACK,
+        },
+      );
     },
-    onSuccess: () => invalidateAgents(queryClient),
-  });
-}
+  );
 
 /** Every Bot delete, so what reads a Bot can tell it is being deleted from this browser. */
 export const deleteAgentMutationKey = [...agentKeys.all, "delete"] as const;
@@ -188,26 +157,21 @@ export function deleteAgentMutationOptions(queryClient: QueryClient) {
  * DIRECTIONAL, and the two ids are easy to swap: `agentId` is the Bot doing the asking and `ref` is
  * the Bot it may reach. Granted the other way round it reads as working and hands over nothing.
  */
-export function setHandoffGrantMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: {
+export const setHandoffGrantMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [agentKeys.all],
+    async (v: {
       /** The Bot doing the asking. */
       agentId: string;
       /** The Bot it may reach. */
       ref: string;
       granted: boolean;
     }) => {
-      const grant = {
-        kind: "bot" as const,
-        ref: variables.ref,
-        agentId: variables.agentId,
-      };
-      if (variables.granted) {
-        await grantPlugin(grant);
-        return;
-      }
-      await revokePlugin(grant);
+      await (v.granted ? grantPlugin : revokePlugin)({
+        kind: "bot",
+        ref: v.ref,
+        agentId: v.agentId,
+      });
     },
-    onSuccess: () => invalidateAgents(queryClient),
-  });
-}
+  );

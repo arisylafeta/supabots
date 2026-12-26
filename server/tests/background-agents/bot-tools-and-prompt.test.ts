@@ -613,7 +613,7 @@ describe("agent-builder.ts slot reservation & agent-resolver.ts check-in / group
       });
       void input;
       return createEventStream((obs) => {
-        obs.complete();
+        obs.complete?.();
       });
     };
 

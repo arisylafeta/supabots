@@ -18,7 +18,7 @@ import { createGenerateSandboxedUiTool } from "../chat/sandboxed-ui-tool";
 import { PAUSE_TOOLS } from "../chat/types";
 import { createHeadlessComputerTools } from "../computer/headless-tools";
 import { PiAgUiAgent } from "../runtime/pi-agent";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import type { AgentResolverServices } from "./wire-agent-resolver";
 import type { BootBindings } from "./wire-bindings";
 import type { CoreServices } from "./wire-core";

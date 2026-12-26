@@ -1,20 +1,20 @@
 import { queryOptions } from "@tanstack/react-query";
-import { everyPage } from "@/lib/api/every-page";
-import { listBotGrants } from "@/lib/api/generated/bot-grants/bot-grants";
+import { listBotGrants } from "@/lib/api/domains/bot-grants";
 import {
   getConnection,
   getConnectionDisconnectPreview,
   getSharedConnection,
   listConnectedAccounts,
   listConnections,
-} from "@/lib/api/generated/connections/connections";
+} from "@/lib/api/domains/connections";
+import { allPages } from "@/lib/api/every-page";
 import type {
   App,
   AppTool,
-  AppWithdrawnGrant,
   BotGrant,
+  ConnectedAccount,
   Connection,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import { organizationId } from "@/lib/api/request";
 import { pluginKeys } from "./types";
 
@@ -30,12 +30,6 @@ export type PluginServer = App;
 
 /** One action an app offers, and the Bots that may use it. */
 export type PluginTool = AppTool;
-
-/**
- * An action Bots were given that the app no longer offers. Held and not offered: a Bot is told about
- * an action only while the app offers it, and it comes back if the app offers it again.
- */
-export type WithdrawnGrant = AppWithdrawnGrant;
 
 export type PluginSkill = {
   id: string;
@@ -284,23 +278,19 @@ export function personalConnections(
  * There is no version of this scoped to anybody else: the endpoint answers for whoever is asking,
  * so a page cannot accidentally render somebody else's.
  */
-export function connectionsQueryOptions() {
-  return queryOptions({
+export const connectionsQueryOptions = () =>
+  queryOptions({
     queryKey: pluginKeys.connections(),
-    queryFn: async (): Promise<PluginConnections> => {
-      const connections = await everyPage(async (cursor) => {
-        const page = await listConnections(
-          organizationId(),
-          "me",
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          { fallback: "Couldn't load your connections." },
-        );
-        return { items: page.connections, nextCursor: page.nextCursor };
-      });
-      return { connections: connections.map(personalRow) };
-    },
+    queryFn: async (): Promise<PluginConnections> => ({
+      connections: (
+        await allPages("connections", (p) =>
+          listConnections(organizationId(), "me", p, {
+            fallback: "Couldn't load your connections.",
+          }),
+        )
+      ).map(personalRow),
+    }),
   });
-}
 
 /**
  * A Shared app's one account, which every Bot using the app acts as: whether it is connected, who
@@ -372,40 +362,25 @@ export function connectionSiblingsQueryOptions(serverId: string) {
 /**
  * Polled grant snapshot for what the active Bot should be offered; call-time checks still enforce.
  */
-export function agentPluginsQueryOptions(agentId: string) {
-  return queryOptions({
+export const agentPluginsQueryOptions = (agentId: string) =>
+  queryOptions({
     queryKey: pluginKeys.forAgent(agentId),
     enabled: agentId.length > 0,
     refetchInterval: 15_000,
-    queryFn: async ({ signal }): Promise<GrantedPlugins> => {
-      const options = { signal, fallback: "Couldn't load this Bot's apps." };
-      // Every grant the Bot holds, page after page, so a Bot given a whole large app is read whole.
-      const grants = await everyPage(async (cursor) => {
-        const page = await listBotGrants(
-          organizationId(),
-          agentId,
-          { limit: 100, ...(cursor ? { cursor } : {}) },
-          options,
-        );
-        return { items: page.grants, nextCursor: page.nextCursor };
-      });
-      return grantedPluginsOf(grants);
-    },
+    queryFn: async ({ signal }): Promise<GrantedPlugins> =>
+      grantedPluginsOf(
+        // Every grant the Bot holds, page after page, so a Bot given a whole large app is read whole.
+        await allPages("grants", (p) =>
+          listBotGrants(organizationId(), agentId, p, {
+            signal,
+            fallback: "Couldn't load this Bot's apps.",
+          }),
+        ),
+      ),
   });
-}
 
 /** One of the signed-in person's accounts at an app, as listConnectedAccounts answers it. */
-export type BrokeredAccountRecord = {
-  /** Which account a Disconnect or Make default press is about. Opaque. */
-  id: string;
-  /** What the app says the account is: an email address or a login. Null where it said none. */
-  identity: string | null;
-  /** What the person and their Bots call it: the identity, or "account 2" where there is none. */
-  label: string;
-  /** The account a Bot uses when it doesn't name one. */
-  isDefault: boolean;
-  connectedAt: string | null;
-};
+export type BrokeredAccountRecord = ConnectedAccount;
 
 export type BrokeredAccounts = {
   accounts: BrokeredAccountRecord[];
@@ -417,26 +392,20 @@ export type BrokeredAccounts = {
  * The person's own accounts at one brokered app. The server asks the app each time, so an account
  * connected or ended elsewhere is listed as it stands now.
  */
-export function brokeredAccountsQueryOptions(serverId: string) {
-  return queryOptions({
+export const brokeredAccountsQueryOptions = (serverId: string) =>
+  queryOptions({
     queryKey: pluginKeys.accounts(serverId),
     queryFn: async (): Promise<BrokeredAccounts> => {
       const fallback = "Couldn't list your accounts. Try again in a moment.";
       // Whether another account can be added is the connection's, read beside its accounts.
       const [accounts, connection] = await Promise.all([
-        everyPage(async (cursor) => {
-          const page = await listConnectedAccounts(
-            organizationId(),
-            "me",
-            serverId,
-            { limit: 100, ...(cursor ? { cursor } : {}) },
-            { fallback },
-          );
-          return { items: page.accounts, nextCursor: page.nextCursor };
-        }),
+        allPages("accounts", (p) =>
+          listConnectedAccounts(organizationId(), "me", serverId, p, {
+            fallback,
+          }),
+        ),
         getConnection(organizationId(), "me", serverId, { fallback }),
       ]);
       return { accounts, canAddAnother: connection.canAddAccount };
     },
   });
-}

@@ -77,12 +77,12 @@ function build(
     roleRepository,
     peopleStore: { isRevoked: async () => false },
     personalSpaces: {
-      containerFor: (userId) => `space-of-${userId}`,
-      state: async (userId) => ({
+      containerFor: (userId: string) => `space-of-${userId}`,
+      state: async (userId: string) => ({
         state: "assigned",
         containerId: `space-of-${userId}`,
       }),
-      kick: (userId) => {
+      kick: (userId: string) => {
         kicked.push(userId);
         if (options.kickThrows) throw new Error("credential store down");
       },

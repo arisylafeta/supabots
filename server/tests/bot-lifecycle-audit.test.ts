@@ -107,7 +107,7 @@ describe("what a Bot is, on the trail", () => {
 
     await hono.request(`http://t${path}`, { method });
 
-    expect(rows[0]?.eventType).toBe(eventType);
+    expect(rows[0]?.eventType as string | undefined).toBe(eventType);
     expect(rows[0]?.targetId).toBe("bot-1");
   });
 

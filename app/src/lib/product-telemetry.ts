@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { recordProductEvent } from "@/lib/api/generated/product-events/product-events";
+import { recordProductEvent } from "@/lib/api/domains/deliveries";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { nudgeMoment } from "@/lib/notices";

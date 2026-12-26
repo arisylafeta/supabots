@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type {
   LearningEvidence,
   LearningProposalDetail,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import {
   assembleProposal,
   MAX_INSIGHTS,

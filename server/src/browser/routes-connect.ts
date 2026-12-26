@@ -5,7 +5,7 @@ import {
   browserOpenRequestSchema,
 } from "@openbot/shared/openbot-browser";
 import { RECORDER_EXTENSION_ID } from "@openbot/shared/recorder-extension";
-import type { AppVariables, AuthenticatedActor } from "../auth/guards";
+import type { AuthenticatedActor } from "../auth/guards";
 import { reasonWithoutStatement } from "../db/query-failure";
 import { type recorderAudit, recorderConnected } from "../recorder/connected";
 import { personBrowserId, personBrowserInstallId } from "./person";
@@ -31,17 +31,6 @@ export type Asker = {
   origin: string | undefined;
   cookie: string | undefined;
 };
-
-export function askerOf(context: {
-  var: AppVariables;
-  req: { header(name: string): string | undefined };
-}): Asker {
-  return {
-    actor: context.var.actor,
-    origin: context.req.header("origin"),
-    cookie: context.req.header("cookie"),
-  };
-}
 
 type ConnectResult =
   | { ok: true; state: BrowserState | null }

@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
-import type { BotHandoff } from "@/lib/api/generated/model";
+import type { BotHandoff } from "@/lib/api/models";
 import { answerBotsList, botOperationPath, handoffResponse } from "./bots-api";
 import { settleReactWork } from "./settle-react-work";
 

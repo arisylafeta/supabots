@@ -8,6 +8,7 @@ import {
   brokerSentence,
 } from "../broker";
 import { vendorSentence } from "../composio";
+import { type DirectOutcome, sendDirectOutcome } from "../direct-context";
 import {
   CatalogueEntryUnknownError,
   CustomServerRefusedError,
@@ -24,123 +25,28 @@ import {
 } from "./context";
 
 /** Browsing Composio's directory and enabling an app out of it. */
-export function mountComposioAppRoutes({
-  routes,
-  store,
-  requireUser,
-  composio,
-  activeProvider,
-  activeVendor,
-  appOfUrl,
-  actorEmail,
-}: PluginRouteContext) {
-  /**
-   * The broker's catalogue, as an administrator chooses an app out of it.
-   *
-   * THE SEARCH IS OURS, AND HAS TO BE. `@composio/core`'s toolkit listing forwards category,
-   * managed_by, sort_by, cursor and limit, and takes no search term at all — a term handed to it is
-   * dropped without a word, and what comes back is an unfiltered first page that looks exactly like
-   * a result. So the whole directory is read and filtered in this process, over the three fields an
-   * administrator would actually be typing at: the slug, the name and the description. A few
-   * hundred rows is a list, not a query.
-   *
-   * NO BROKER IS A 503 NAMING THE SETTING, not an empty list. An empty directory and an absent one
-   * are different facts: the first says Composio has nothing to offer, the second says nobody was
-   * asked. Answered as `{ apps: [] }`, a deployment with no key draws "no apps available" over a
-   * remedy that is one environment variable long, which is why
-   * {@link BrokerUnconfiguredError}'s own message is what is sent rather than a sentence written
-   * here.
-   *
-   * `enabled` comes off `appOfUrl(url)` — the active broker's own parser — and never off the
-   * row's id. The url is where the transport reads which app a call is against, so it is the only
-   * reading that decides anything;
-   * the id names the row — `composio-linear` — and reading one as the other would quietly work
-   * until somebody renamed a row. `serverUrls` hands over the urls and nothing else, which is that
-   * property made structural: there is no id here to read by mistake.
-   */
+export function mountComposioAppRoutes(ctx: PluginRouteContext) {
+  const {
+    routes,
+    store,
+    requireUser,
+    composio,
+    activeProvider,
+    activeVendor,
+    actorEmail,
+    appOfUrl,
+  } = ctx;
+
   routes.get("/composio/apps", requireUser, async (context) => {
-    /*
-     * INSIDE THE HANDLER, and the response returned. `requireAdmin` is a function that answers a
-     * response, not Hono middleware: put in the middleware position it typechecks against Hono's
-     * variadic signature, runs, and gates nothing at all, because nobody reads what it returned.
-     */
     const forbidden = requireAdmin(context);
     if (forbidden) return forbidden;
-
-    if (!composio) {
-      return context.json(
-        {
-          error: new BrokerUnconfiguredError(activeProvider, "operator")
-            .message,
-        },
-        503,
-      );
-    }
-
-    let directory: BrokerApp[];
-    try {
-      directory = await withVendorDeadline(() => composio.broker.listApps());
-    } catch (error) {
-      // The vendor's own sentence where there is one, because "invalid api key" is the diagnosis
-      // and a 500 is not. See {@link brokerRefusal} for what is kept out of the answer.
-      const refusal = brokerRefusal(
-        error,
-        directoryUnavailable(activeProvider),
-      );
-      return context.json({ error: refusal.error }, refusal.status);
-    }
-    /*
-     * AN APP THAT CANNOT BE CONNECTED IS NOT AN APP TO OFFER. Every kind but this one ends at a
-     * person with a working account; `unsupported` ends at an administrator pressing Add and
-     * meeting Composio's refusal, because the OAuth client it wants is one this deployment has
-     * nowhere to hold. Hidden here rather than at the vendor: the filter is a fact about what this
-     * deployment can drive, not about what Composio publishes.
-     */
-    const connectable = directory.filter(
-      (candidate) => candidate.connection.kind !== "unsupported",
+    return sendDirectOutcome(
+      context,
+      await listComposioDirectoryApps(
+        { store, composio, activeProvider, appOfUrl },
+        context.req.query("q") ?? "",
+      ),
     );
-    const term = (context.req.query("q") ?? "").trim().toLowerCase();
-    const matched = term
-      ? connectable.filter((app) =>
-          [app.slug, app.name, app.description].some((field) =>
-            field.toLowerCase().includes(term),
-          ),
-        )
-      : connectable;
-
-    /*
-     * THE ONE CALL ON THIS ROUTE THAT IS NOT THE VENDOR'S, AND IT WAS THE ONE NOTHING ANSWERED FOR.
-     *
-     * CRITERION. The same one the add routes state: every admin route whose store call can reach a
-     * fault on the `isDeploymentFault` shelf answers with the sentence rather than leaving it to
-     * the default handler.
-     *
-     * REASON. The `try` above wraps `listApps` because that is where a wrong key shows itself, and
-     * this read sat outside it with no mapping at all — so a query this database refused while
-     * marking which apps are already enabled gave an administrator the framework's bodyless 500,
-     * on the one screen where a Composio key has just been set. That is the reading most likely to
-     * send somebody back to a key that is fine, over a fault Composio had no part in. The same 409
-     * and the same sentence the sibling admin routes give the shelf; a failure that is not on it
-     * still throws, which is what keeps the stack in the log.
-     */
-    let urls: string[];
-    try {
-      urls = await store.serverUrls();
-    } catch (error) {
-      if (isDeploymentFault(error)) {
-        return context.json({ error: deploymentFaultSentence(error) }, 409);
-      }
-      throw error;
-    }
-
-    const enabled = new Set(
-      urls
-        .map((url) => appOfUrl(url))
-        .filter((toolkit): toolkit is string => toolkit !== null),
-    );
-    return context.json({
-      apps: matched.map((app) => ({ ...app, enabled: enabled.has(app.slug) })),
-    });
   });
 
   /**
@@ -184,6 +90,65 @@ export function mountComposioAppRoutes({
       ? context.json({ server: outcome.server }, 201)
       : context.json({ error: outcome.error }, outcome.status);
   });
+}
+
+/** List connectable apps from Composio's directory, filtered by search term and tagged with enabled state. */
+export async function listComposioDirectoryApps(
+  {
+    store,
+    composio,
+    activeProvider,
+    appOfUrl,
+  }: Pick<
+    PluginRouteContext,
+    "store" | "composio" | "activeProvider" | "appOfUrl"
+  >,
+  search: string,
+): Promise<DirectOutcome<{ apps: Array<BrokerApp & { enabled: boolean }> }>> {
+  if (!composio) {
+    return {
+      ok: false,
+      status: 503,
+      code: "directory_unavailable",
+      error: new BrokerUnconfiguredError(activeProvider, "operator").message,
+    };
+  }
+  let directory: BrokerApp[];
+  try {
+    directory = await withVendorDeadline(() => composio.broker.listApps());
+  } catch (error) {
+    const refusal = brokerRefusal(error, directoryUnavailable(activeProvider));
+    return { ok: false, status: refusal.status, error: refusal.error };
+  }
+  const connectable = directory.filter(
+    (c) => c.connection.kind !== "unsupported",
+  );
+  const term = search.trim().toLowerCase();
+  const matched = term
+    ? connectable.filter((app) =>
+        [app.slug, app.name, app.description].some((f) =>
+          f.toLowerCase().includes(term),
+        ),
+      )
+    : connectable;
+  let urls: string[];
+  try {
+    urls = await store.serverUrls();
+  } catch (error) {
+    if (isDeploymentFault(error)) {
+      return { ok: false, status: 409, error: deploymentFaultSentence(error) };
+    }
+    throw error;
+  }
+  const enabled = new Set(
+    urls.map((u) => appOfUrl(u)).filter((t): t is string => t !== null),
+  );
+  return {
+    ok: true,
+    data: {
+      apps: matched.map((app) => ({ ...app, enabled: enabled.has(app.slug) })),
+    },
+  };
 }
 
 /** What enabling one Composio app answered: the row it wrote, or the refusal and its status. */

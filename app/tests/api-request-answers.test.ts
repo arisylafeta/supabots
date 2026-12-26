@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
   exportAuditEvents,
   listAuditEvents,
-} from "../src/lib/api/generated/audit-events/audit-events";
+} from "../src/lib/api/domains/enterprise";
 import { organizationId } from "../src/lib/api/request";
 import { auditExport } from "./audit-api";
 

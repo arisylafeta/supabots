@@ -1174,17 +1174,26 @@ export function isSensitiveTarget(
   );
 }
 
+const cleanStr = (t: string) => t.replaceAll(NUL, "\uFFFD").toWellFormed();
+
 export function sanitiseForIntelligence(value: JsonValue): JsonValue {
-  const clean = (text: string) => text.replaceAll(NUL, "\uFFFD").toWellFormed();
-  if (typeof value === "string") return clean(value);
+  if (typeof value === "string") return cleanStr(value);
   if (Array.isArray(value)) return value.map(sanitiseForIntelligence);
   if (isObject(value)) {
     const out: Obj = {};
-    for (const [key, item] of Object.entries(value))
-      out[clean(key)] = sanitiseForIntelligence(item);
+    for (const [k, v] of Object.entries(value))
+      out[cleanStr(k)] = sanitiseForIntelligence(v);
     return out;
   }
   return value;
+}
+
+function cloneEvent(e: CapturedEvent): CapturedEvent {
+  const r = sanitiseForIntelligence({ ...e });
+  const b = isObject(r) ? r : {};
+  const name = typeof b.name === "string" ? b.name : cleanStr(e.name);
+  const ts = typeof b.timestamp === "number" ? b.timestamp : e.timestamp;
+  return { ...b, type: e.type, name, timestamp: ts, value: b.value ?? null };
 }
 
 const scrubStrings = (
@@ -1231,9 +1240,7 @@ export function maskCollectorEvent(
   options?: MaskOptions,
 ): CapturedEvent | null {
   if (typeof event !== "object" || event === null) return null;
-  const clone = sanitiseForIntelligence(
-    event as unknown as JsonValue,
-  ) as unknown as CapturedEvent;
+  const clone = cloneEvent(event);
   const value = clone.value;
   if (isObject(value) && isObject(value.target)) {
     const target = value.target;
@@ -1345,9 +1352,7 @@ export function maskNetworkEvent(
   event: CapturedEvent,
   options?: MaskOptions,
 ): CapturedEvent {
-  const clone = sanitiseForIntelligence(
-    event as unknown as JsonValue,
-  ) as unknown as CapturedEvent;
+  const clone = cloneEvent(event);
   if (!isObject(clone.value)) return clone;
   const value: Obj = { ...clone.value };
   // Both bodies of a sign-in, verification or token call are read as such, by the address asked or the one answering.
@@ -1506,9 +1511,7 @@ export function trimEvent(
   maxBytes: number,
   options: { strings?: boolean; keep?: ReadonlySet<string> } = {},
 ): { event: CapturedEvent; trimmed: boolean } {
-  const work = sanitiseForIntelligence(
-    event as unknown as JsonValue,
-  ) as unknown as CapturedEvent;
+  const work = cloneEvent(event);
   if (byteLength(work) <= maxBytes) return { event: work, trimmed: false };
   truncateBodies(work, maxBytes);
   if (
@@ -1531,10 +1534,5 @@ export function trimEvent(
       minimal.url = scrubUrl(work.value.url);
     return { event: { ...work, value: minimal }, trimmed: true };
   }
-  return {
-    event: sanitiseForIntelligence(
-      work as unknown as JsonValue,
-    ) as unknown as CapturedEvent,
-    trimmed: true,
-  };
+  return { event: cloneEvent(work), trimmed: true };
 }

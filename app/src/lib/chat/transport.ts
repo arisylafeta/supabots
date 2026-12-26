@@ -1,5 +1,5 @@
+import type { UseChatOptions } from "@ai-sdk/react";
 import type { RunErrorCategory } from "@openbot/shared/run-error";
-import { DefaultChatTransport } from "ai";
 import { tryClient } from "@/lib/client";
 import {
   type BotChatMessage,
@@ -9,113 +9,114 @@ import {
   type SubmitToolOutputPayload,
 } from "./types";
 
-export function chatBasePath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}`;
-}
+type BotChatTransport = NonNullable<
+  Extract<UseChatOptions<BotChatMessage>, { transport?: unknown }>["transport"]
+>;
+type UiStreamChunk =
+  Awaited<ReturnType<BotChatTransport["sendMessages"]>> extends ReadableStream<
+    infer Chunk
+  >
+    ? Chunk
+    : never;
 
-export function chatMessagesPath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}/messages`;
-}
+const CSRF = { [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE };
+export const chatBasePath = (id: string) =>
+  `/api/chat/${encodeURIComponent(id)}`;
+export const chatMessagesPath = (id: string) => `${chatBasePath(id)}/messages`;
+export const chatStreamPath = (id: string) => `${chatBasePath(id)}/stream`;
+export const chatStopPath = (id: string) => `${chatBasePath(id)}/stop`;
+export const chatSteerPath = (id: string) => `${chatBasePath(id)}/steer`;
+export const chatErrorReportPath = (id: string) =>
+  `${chatBasePath(id)}/error-report`;
 
-export function chatStreamPath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}/stream`;
-}
+const normHeaders = (h?: HeadersInit): Record<string, string> =>
+  h ? Object.fromEntries(new Headers(h).entries()) : {};
 
-export function chatStopPath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}/stop`;
-}
-
-export function chatSteerPath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}/steer`;
-}
-
-export function chatErrorReportPath(threadId: string): string {
-  return `/api/chat/${encodeURIComponent(threadId)}/error-report`;
-}
-
-function normalizeHeaderRecord(headers?: HeadersInit): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!headers) return out;
-  if (headers instanceof Headers) {
-    headers.forEach((value, key) => {
-      out[key] = value;
-    });
-    return out;
+async function readErrorSentence(
+  res: Response,
+  fallback: string,
+): Promise<string> {
+  const text = await res.text().catch(() => "");
+  if (!text.trim()) return fallback;
+  try {
+    const p = JSON.parse(text) as { error?: unknown; detail?: unknown };
+    if (typeof p.error === "string" && p.error.trim()) return p.error;
+    if (typeof p.detail === "string" && p.detail.trim()) return p.detail;
+  } catch {
+    return text.trim();
   }
-  if (Array.isArray(headers)) {
-    for (const [key, value] of headers) {
-      out[key] = value;
-    }
-    return out;
-  }
-  for (const [key, value] of Object.entries(headers)) {
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
+  return fallback;
 }
 
-/**
- * Adapter that hands `DefaultChatTransport` a request function routed strictly through
- * `tryClient` (`app/src/lib/client.ts`), preserving reachability tracking, client version
- * headers, credentials, and zero direct global `fetch()` calls.
- */
-function transportRequest(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> {
-  const url =
-    typeof input === "string"
-      ? input
-      : input instanceof URL
-        ? input.toString()
-        : input.url;
-  const headers = normalizeHeaderRecord(init?.headers);
-  let body: unknown;
-  if (typeof init?.body === "string" && init.body.length > 0) {
-    try {
-      body = JSON.parse(init.body);
-    } catch {
-      body = init.body;
-    }
-  }
-  return tryClient(url, {
-    method: init?.method,
-    headers,
-    ...(body !== undefined ? { body } : {}),
-    ...(init?.signal ? { signal: init.signal } : {}),
+/** Parses standard SSE (`data: <json>\n\n`, ending on `[DONE]`) with zero `ai` runtime dep. */
+function parseSseChunks(
+  body: ReadableStream<Uint8Array>,
+): ReadableStream<UiStreamChunk> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const emitBlock = (
+    block: string,
+    ctrl: ReadableStreamDefaultController<UiStreamChunk>,
+  ) => {
+    const lines = block
+      .split("\n")
+      .map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l))
+      .filter((l) => l.startsWith("data:"))
+      .map((l) => l.slice(5).trimStart());
+    const payload = lines.join("\n").trim();
+    if (!payload) return false;
+    if (payload === "[DONE]") return true;
+    ctrl.enqueue(JSON.parse(payload) as UiStreamChunk);
+    return false;
+  };
+  return new ReadableStream<UiStreamChunk>({
+    start() {
+      reader = body.getReader();
+    },
+    async pull(ctrl) {
+      if (!reader) return ctrl.close();
+      while (true) {
+        const boundary = buffer.search(/\r?\n\r?\n/);
+        if (boundary >= 0) {
+          const sepLen =
+            /\r?\n\r?\n/.exec(buffer.slice(boundary))?.[0].length ?? 2;
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + sepLen);
+          if (emitBlock(block, ctrl)) {
+            await reader.cancel().catch(() => {});
+            ctrl.close();
+          }
+          return;
+        }
+        const chunk = await reader.read();
+        if (chunk.done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) emitBlock(buffer, ctrl);
+          buffer = "";
+          return ctrl.close();
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+    },
+    async cancel(reason) {
+      await reader?.cancel(reason).catch(() => {});
+    },
   });
 }
 
 export type BotChatTransportOptions = {
-  /** Dynamic getter for optional per-turn model override / reasoning effort. */
   getTurnOptions?: () => { modelOverride?: string; effort?: string };
 };
-
-/**
- * Creates an AI SDK `DefaultChatTransport` wired to BotOS's `/api/chat/:threadId*` endpoints:
- * - `POST /api/chat/:threadId` with `{ message: { id, parts }, modelOverride?, effort? }`
- * - `GET /api/chat/:threadId/stream` for `resume: true` / `resumeStream()`
- * - `x-botos-chat: 1` same-origin CSRF header on every request.
- */
-type TransportFetch = NonNullable<
-  ConstructorParameters<typeof DefaultChatTransport<BotChatMessage>>[0]
->["fetch"];
 
 export function createBotChatTransport(
   threadId: string,
   options: BotChatTransportOptions = {},
-): DefaultChatTransport<BotChatMessage> {
+): BotChatTransport {
   const baseApi = chatBasePath(threadId);
   const streamApi = chatStreamPath(threadId);
-
-  return new DefaultChatTransport<BotChatMessage>({
-    api: baseApi,
-    credentials: "include",
-    headers: {
-      [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-    },
-    fetch: transportRequest as unknown as TransportFetch,
-    prepareSendMessagesRequest: ({ messages, trigger, body }) => {
+  return {
+    async sendMessages({ messages, trigger, abortSignal, body, headers }) {
       const latest = messages.at(-1);
       const turn = options.getTurnOptions?.() ?? {};
       const extra =
@@ -129,124 +130,88 @@ export function createBotChatTransport(
           : turn.modelOverride;
       const effort =
         typeof extra.effort === "string" ? extra.effort : turn.effort;
-      const includeMessage =
+      const includeMsg =
         latest !== undefined && (!isRetry || latest.role === "user");
-
-      return {
-        api: baseApi,
-        headers: {
-          [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-        },
+      const res = await tryClient(baseApi, {
+        method: "POST",
+        headers: { ...normHeaders(headers), ...CSRF },
         body: {
           ...(isRetry ? { retry: true } : {}),
-          ...(includeMessage
-            ? {
-                message: {
-                  id: latest.id,
-                  parts: latest.parts,
-                },
-              }
+          ...(includeMsg
+            ? { message: { id: latest.id, parts: latest.parts } }
             : {}),
           ...(modelOverride ? { modelOverride } : {}),
           ...(effort ? { effort } : {}),
         },
-      };
+        ...(abortSignal ? { signal: abortSignal } : {}),
+      });
+      if (!res.ok)
+        throw new Error(
+          await readErrorSentence(res, "Couldn't send this message."),
+        );
+      return res.body
+        ? parseSseChunks(res.body)
+        : new ReadableStream<UiStreamChunk>({ start: (c) => c.close() });
     },
-    prepareReconnectToStreamRequest: () => ({
-      api: streamApi,
-      headers: {
-        [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-      },
-    }),
-  });
+    async reconnectToStream({ headers }) {
+      const res = await tryClient(streamApi, {
+        method: "GET",
+        headers: { ...normHeaders(headers), ...CSRF },
+      });
+      if (res.status === 204 || !res.body) return null;
+      if (!res.ok)
+        throw new Error(
+          await readErrorSentence(res, "Couldn't reconnect to this reply."),
+        );
+      return parseSseChunks(res.body);
+    },
+  };
 }
 
-/** Load persisted messages and any active/paused run for a thread (`GET /api/chat/:threadId/messages`). */
+async function chatJson<T>(
+  url: string,
+  init: Parameters<typeof tryClient>[1],
+  fallback: string,
+  onConflict?: T,
+): Promise<T> {
+  const res = await tryClient(url, init);
+  if (onConflict !== undefined && res.status === 409) return onConflict;
+  if (!res.ok) throw new Error(await readErrorSentence(res, fallback));
+  return (await res.json()) as T;
+}
+
 export async function fetchChatMessages(
   threadId: string,
   signal?: AbortSignal,
 ): Promise<ChatMessagesResponse> {
-  const response = await tryClient(chatMessagesPath(threadId), {
-    method: "GET",
-    ...(signal ? { signal } : {}),
-  });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof payload?.error === "string"
-        ? payload.error
-        : "Couldn't load this conversation.",
-    );
-  }
-  const data = (await response.json()) as Partial<ChatMessagesResponse>;
+  const data = await chatJson<Partial<ChatMessagesResponse>>(
+    chatMessagesPath(threadId),
+    { method: "GET", ...(signal ? { signal } : {}) },
+    "Couldn't load this conversation.",
+  );
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun ?? null,
   };
 }
 
-/** Stop the active run cleanly (`POST /api/chat/:threadId/stop`). */
-export async function stopChatRun(
-  threadId: string,
-): Promise<{ stopped: boolean; runId?: string; status?: string }> {
-  const response = await tryClient(chatStopPath(threadId), {
-    method: "POST",
-    headers: {
-      [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-    },
-  });
-  if (response.status === 409) {
-    return { stopped: false };
-  }
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof payload?.error === "string"
-        ? payload.error
-        : "Couldn't stop this reply.",
-    );
-  }
-  return (await response.json()) as {
-    stopped: boolean;
-    runId?: string;
-    status?: string;
-  };
-}
+export const stopChatRun = (threadId: string) =>
+  chatJson<{ stopped: boolean; runId?: string; status?: string }>(
+    chatStopPath(threadId),
+    { method: "POST", headers: CSRF },
+    "Couldn't stop this reply.",
+    { stopped: false },
+  );
 
-/** Inject a live steering message into the active Pi run (`POST /api/chat/:threadId/steer`). */
-export async function steerChatRun(
-  threadId: string,
-  message: string,
-): Promise<{ steered: boolean }> {
-  const response = await tryClient(chatSteerPath(threadId), {
-    method: "POST",
-    headers: {
-      [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-    },
-    body: { message },
-  });
-  if (response.status === 409) {
-    return { steered: false };
-  }
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof payload?.error === "string"
-        ? payload.error
-        : "Couldn't steer this reply.",
-    );
-  }
-  return (await response.json()) as { steered: boolean };
-}
+export const steerChatRun = (threadId: string, message: string) =>
+  chatJson<{ steered: boolean }>(
+    chatSteerPath(threadId),
+    { method: "POST", headers: CSRF, body: { message } },
+    "Couldn't steer this reply.",
+    { steered: false },
+  );
 
-/** Submit a human-wait / decision tool output via one-shot CAS (`POST /api/chat/:threadId`). */
-export async function postToolOutput(
+export function postToolOutput(
   threadId: string,
   payload: SubmitToolOutputPayload,
   options: {
@@ -257,9 +222,7 @@ export async function postToolOutput(
 ): Promise<Response> {
   return tryClient(chatBasePath(threadId), {
     method: "POST",
-    headers: {
-      [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-    },
+    headers: CSRF,
     body: {
       toolOutput: payload,
       ...(options.modelOverride
@@ -277,28 +240,12 @@ export type ReportChatRunErrorPayload = {
   rawMessage: string;
 };
 
-/** Record a user-flagged run error for analytics (`POST /api/chat/:threadId/error-report`). */
-export async function reportChatRunError(
+export const reportChatRunError = (
   threadId: string,
   payload: ReportChatRunErrorPayload,
-): Promise<{ logged: boolean; category?: RunErrorCategory }> {
-  const response = await tryClient(chatErrorReportPath(threadId), {
-    method: "POST",
-    headers: {
-      [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-    },
-    body: payload,
-  });
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
-    throw new Error(
-      typeof body?.error === "string" ? body.error : "Couldn't log this error.",
-    );
-  }
-  return (await response.json()) as {
-    logged: boolean;
-    category?: RunErrorCategory;
-  };
-}
+) =>
+  chatJson<{ logged: boolean; category?: RunErrorCategory }>(
+    chatErrorReportPath(threadId),
+    { method: "POST", headers: CSRF, body: payload },
+    "Couldn't log this error.",
+  );

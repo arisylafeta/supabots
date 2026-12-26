@@ -825,7 +825,7 @@ describe("Pi provider & OAuth credential resolution", () => {
         );
       }) as unknown as typeof fetch;
 
-      const s1 = streamGoogleOAuth(baseModel, minimalContext, {
+      const s1 = await streamGoogleOAuth(baseModel, minimalContext, {
         reasoning: "high",
       });
       const r1 = await s1.result();
@@ -863,7 +863,9 @@ describe("Pi provider & OAuth credential resolution", () => {
           })}\n\n`,
           { status: 200, headers: { "content-type": "text/event-stream" } },
         )) as unknown as typeof fetch;
-      const r2 = await streamGoogleOAuth(baseModel, minimalContext).result();
+      const r2 = await (
+        await streamGoogleOAuth(baseModel, minimalContext)
+      ).result();
       expect(r2.stopReason).toBe("error");
       expect(r2.errorMessage).toContain("SAFETY");
 
@@ -880,7 +882,9 @@ describe("Pi provider & OAuth credential resolution", () => {
           })}\n\n`,
           { status: 200, headers: { "content-type": "text/event-stream" } },
         )) as unknown as typeof fetch;
-      const r3 = await streamGoogleOAuth(baseModel, minimalContext).result();
+      const r3 = await (
+        await streamGoogleOAuth(baseModel, minimalContext)
+      ).result();
       expect(r3.stopReason).toBe("error");
       expect(r3.errorMessage).toContain("RECITATION");
 
@@ -895,9 +899,8 @@ describe("Pi provider & OAuth credential resolution", () => {
           }),
           { status: 401, headers: { "content-type": "application/json" } },
         )) as unknown as typeof fetch;
-      const r4 = await createGoogleOAuthStreamFn()(
-        baseModel,
-        minimalContext,
+      const r4 = await (
+        await createGoogleOAuthStreamFn()(baseModel, minimalContext)
       ).result();
       expect(r4.stopReason).toBe("error");
       expect(r4.errorMessage).not.toContain("SUPER_SECRET_TOKEN");
@@ -1100,7 +1103,7 @@ describe("Pi provider & OAuth credential resolution", () => {
       } as Model<"google-generative-ai">;
 
       // Reasoning off -> no thinkingBudget: 0 sent.
-      await streamGoogleOAuth(helium, context).result();
+      await (await streamGoogleOAuth(helium, context)).result();
       expect(
         (bodies[0]?.generationConfig as Record<string, unknown> | undefined)
           ?.thinkingConfig,
@@ -1116,21 +1119,27 @@ describe("Pi provider & OAuth credential resolution", () => {
       ).toBe(true);
 
       // Reasoning on -> thinkingLevel used instead of thinkingBudget.
-      await streamGoogleOAuth(helium, context, {
-        reasoning: "minimal",
-      }).result();
+      await (
+        await streamGoogleOAuth(helium, context, {
+          reasoning: "minimal",
+        })
+      ).result();
       expect(
         (bodies[1]?.generationConfig as Record<string, unknown> | undefined)
           ?.thinkingConfig,
       ).toEqual({ includeThoughts: true, thinkingLevel: "MINIMAL" });
 
-      await streamGoogleOAuth(neon, context, { reasoning: "minimal" }).result();
+      await (
+        await streamGoogleOAuth(neon, context, { reasoning: "minimal" })
+      ).result();
       expect(
         (bodies[2]?.generationConfig as Record<string, unknown> | undefined)
           ?.thinkingConfig,
       ).toEqual({ includeThoughts: true, thinkingLevel: "LOW" });
 
-      await streamGoogleOAuth(neon, context, { reasoning: "high" }).result();
+      await (
+        await streamGoogleOAuth(neon, context, { reasoning: "high" })
+      ).result();
       expect(
         (bodies[3]?.generationConfig as Record<string, unknown> | undefined)
           ?.thinkingConfig,

@@ -8,8 +8,7 @@
 
 export type SubagentRunId = string;
 
-// biome-ignore lint/suspicious/noExplicitAny: matches AG-UI open metadata contract
-export type Metadata = Record<string, any>;
+export type Metadata = Record<string, unknown>;
 
 export type FunctionCall = {
   name: string;
@@ -49,40 +48,35 @@ export type TextPart = {
   type: "text";
   id?: string;
   text: string;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI unconstrained part metadata
-  metadata?: any;
+  metadata?: unknown;
 };
 
 export type ImagePart = {
   type: "image";
   id?: string;
   source: PartSource;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI unconstrained part metadata
-  metadata?: any;
+  metadata?: unknown;
 };
 
 export type AudioPart = {
   type: "audio";
   id?: string;
   source: PartSource;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI unconstrained part metadata
-  metadata?: any;
+  metadata?: unknown;
 };
 
 export type VideoPart = {
   type: "video";
   id?: string;
   source: PartSource;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI unconstrained part metadata
-  metadata?: any;
+  metadata?: unknown;
 };
 
 export type DocumentPart = {
   type: "document";
   id?: string;
   source: PartSource;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI unconstrained part metadata
-  metadata?: any;
+  metadata?: unknown;
 };
 
 export type ContentPart =
@@ -158,8 +152,7 @@ export type ActivityMessage = {
   id: string;
   role: "activity";
   activityType: string;
-  // biome-ignore lint/suspicious/noExplicitAny: matches AG-UI open activity payload contract
-  content: Record<string, any>;
+  content: Record<string, unknown>;
   metadata?: Metadata;
 };
 

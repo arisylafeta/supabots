@@ -114,7 +114,7 @@ export function useChannelVoice({
       call.state.liveTurns
         ? visibleLiveTurns(
             call.state.liveTurns,
-            toVisibleComparableMessages(messages) as never,
+            toVisibleComparableMessages(messages),
           )
         : [],
     [call.state.liveTurns, messages],

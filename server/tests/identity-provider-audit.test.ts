@@ -6,7 +6,7 @@ import { testEnvironment } from "./support/environment";
 
 const ADMIN = { id: "admin", email: "admin@openbot.test" };
 
-function app(role = "admin") {
+function app(role: "admin" | "user" = "admin") {
   const rows: AuditEventInput[] = [];
   const auditStore: AuditStore = {
     insert: async (event) => void rows.push(event),
@@ -92,7 +92,7 @@ describe("the trail says how an identity provider came to exist", () => {
       } as never,
       { rolesForUser: async () => ["admin"] },
       ...(Array.from({ length: 9 }) as never[]),
-      { insert: async (event) => void rows.push(event) } as never,
+      { insert: async (event: AuditEventInput) => void rows.push(event) } as never,
     );
     await hono.request("/api/auth/sso/register", {
       method: "POST",

@@ -172,10 +172,7 @@ export async function cloneAttachmentsToChannel(
     const channelScope = scope.sourceChannelId
       ? eq(attachments.channelId, scope.sourceChannelId)
       : scope.sourceThreadId
-        ? inTheTurnsChannel(
-            transaction as unknown as Database,
-            scope.sourceThreadId,
-          )
+        ? inTheTurnsChannel(transaction, scope.sourceThreadId)
         : undefined;
 
     const sourceRows = await transaction

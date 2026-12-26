@@ -174,7 +174,7 @@ test("changed connector content updates the same row without duplicates", async 
     (row) => row.sourceId === value.id,
   );
   expect(rows).toHaveLength(1);
-  expect(rows[0]?.id).toBe(before?.id);
+  expect(rows[0]?.id).toBe(before!.id);
   expect(rows[0]?.content).toContain("Friday");
 });
 test("disabled source is absent even while its imported facts remain stored", async () => {

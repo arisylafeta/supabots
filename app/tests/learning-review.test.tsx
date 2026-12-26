@@ -20,7 +20,7 @@ import type {
   LearningProposal,
   LearningRun,
   LearningSpace,
-} from "@/lib/api/generated/model";
+} from "@/lib/api/models";
 import {
   type PersonalReview,
   personalLearningQueryOptions,

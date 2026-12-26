@@ -3,11 +3,11 @@ import {
   getComputerControl,
   releaseComputerControl,
   requestComputerControl,
-  sendComputerHumanInput,
   supplyComputerSecret,
   takeComputerControl,
-} from "@/lib/api/generated/computers/computers";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/computers";
+import { once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 
 /**
@@ -27,9 +27,6 @@ import type {
   ComputerControlState as ControlState,
   RequestHelpInput,
 } from "@openbot/shared/computer-control";
-
-/** A write's key: one per call, so a retry the network makes is the same write. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
 
 /** The control state a call answered, or nothing when it failed or answered something else. */
 async function controlFrom(
@@ -166,25 +163,4 @@ export async function supplySecret(
           : "Couldn't reach the Bot's computer. Try again.",
     };
   }
-}
-
-/**
- * Serializes human input requests without blocking the caller; ordering matters for typed secrets.
- */
-let inputQueue: Promise<unknown> = Promise.resolve();
-
-/**
- * Send one human input event. Returns immediately; delivery is ordered.
- */
-export function sendHumanInput(
-  computerId: string,
-  kind: "click" | "type" | "key" | "scroll",
-  body: Record<string, unknown>,
-): void {
-  inputQueue = inputQueue
-    .then(() =>
-      sendComputerHumanInput(organizationId(), computerId, kind, body, once()),
-    )
-    // Fire-and-forget: the user can see/retry input failures, while the input queue must keep moving.
-    .catch(() => undefined);
 }

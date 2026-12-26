@@ -79,7 +79,7 @@ test("patching one preference preserves other JSON fields", async () => {
     .select({ preferences: users.preferences })
     .from(users)
     .where(eq(users.id, id));
-  expect(user?.preferences).toEqual({
+  expect(user?.preferences as Record<string, unknown>).toEqual({
     messageListEmphasis: "agent",
     futurePreference: true,
   });

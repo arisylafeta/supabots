@@ -10,8 +10,9 @@ import {
   recordConversationActivity,
   signalConversationBusy,
   updateConversation,
-} from "@/lib/api/generated/conversations/conversations";
-import { idempotencyKey, organizationId } from "@/lib/api/request";
+} from "@/lib/api/domains/conversations";
+import { invMut, once } from "@/lib/api/every-page";
+import { organizationId } from "@/lib/api/request";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { settingsKeys } from "@/lib/settings/queries";
 import { setLocalChannelBusy } from "./local-busy";
@@ -22,35 +23,28 @@ import {
   channelOf,
 } from "./queries";
 
-/** A key for one write, so a retry of it is recognised as the same write. */
-const once = () => ({ "Idempotency-Key": idempotencyKey() });
-
 /**
  * Start a new channel with one or more coworkers.
  *
  * Deliberately not idempotent: every call creates a channel with its own thread.
  */
-export function createChannelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (agentIds: string[]): Promise<AgentChannel> => {
-      const made = await createConversation(
-        organizationId(),
-        { botIds: agentIds },
-        once(),
-        { fallback: "Couldn't start a conversation." },
-      );
-      return channelOf(made.conversation);
-    },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-        // Creating the first starter-Bot conversation claims this person's tour on the server.
-        queryClient.invalidateQueries({
-          queryKey: [...settingsKeys.all, "preferences"],
-        }),
-      ]),
-  });
-}
+export const createChannelMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    // Creating the first starter-Bot conversation claims this person's tour on the server.
+    [channelKeys.all, [...settingsKeys.all, "preferences"]],
+    async (agentIds: string[]): Promise<AgentChannel> =>
+      channelOf(
+        (
+          await createConversation(
+            organizationId(),
+            { botIds: agentIds },
+            once(),
+            { fallback: "Couldn't start a conversation." },
+          )
+        ).conversation,
+      ),
+  );
 
 /**
  * Report the last thing said in a channel.
@@ -143,21 +137,20 @@ export async function setChannelBusy(variables: {
 }
 
 /** Pin or unpin a channel for this member. A marker, not a reorder, so no optimistic sort. */
-export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { channelId: string; pinned: boolean }) => {
+export const setChannelPinnedMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [channelKeys.all],
+    async (v: { channelId: string; pinned: boolean }) => {
       await updateConversation(
         organizationId(),
-        variables.channelId,
-        { pinned: variables.pinned },
+        v.channelId,
+        { pinned: v.pinned },
         once(),
         { fallback: "Couldn't pin this conversation." },
       );
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
-  });
-}
+  );
 
 /**
  * Name a conversation, or clear its name with an empty one so it goes back to its summary.
@@ -165,27 +158,20 @@ export function setChannelPinnedMutationOptions(queryClient: QueryClient) {
  * Only the person who started it may; the server refuses anybody else, and the roster's `canRename`
  * is that same answer read ahead of time. The name is the conversation's, for every member.
  */
-export function renameChannelMutationOptions(queryClient: QueryClient) {
-  return mutationOptions({
-    mutationFn: async (variables: { channelId: string; title: string }) => {
+export const renameChannelMutationOptions = (qc: QueryClient) =>
+  invMut(
+    qc,
+    [channelKeys.list(), channelKeys.searches(), channelKeys.details()],
+    async (v: { channelId: string; title: string }) => {
       await updateConversation(
         organizationId(),
-        variables.channelId,
-        { title: variables.title.trim() || null },
+        v.channelId,
+        { title: v.title.trim() || null },
         once(),
         { fallback: "Couldn't rename this conversation." },
       );
     },
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
-        // A search found it by its old name, or would find it by its new one.
-        queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
-        // The open conversation's header names it from its own read.
-        queryClient.invalidateQueries({ queryKey: channelKeys.details() }),
-      ]),
-  });
-}
+  );
 
 /**
  * Stamp a channel read for this member, patching the cache before the wire answers.
@@ -242,12 +228,15 @@ export function markChannelReadMutationOptions(queryClient: QueryClient) {
 }
 
 /** Soft-delete a channel for everyone in it. The server keeps the transcript; the roster forgets. */
-export function deleteChannelMutationOptions(
-  queryClient: QueryClient,
+export const deleteChannelMutationOptions = (
+  qc: QueryClient,
   discardFailedStart = false,
-) {
-  return mutationOptions({
-    mutationFn: async (channelId: string) => {
+) =>
+  invMut(
+    qc,
+    // The roster and its searches only; leaving detail cache intact prevents a 404 flash before navigate.
+    [channelKeys.list(), channelKeys.searches()],
+    async (channelId: string) => {
       await deleteConversation(
         organizationId(),
         channelId,
@@ -256,13 +245,4 @@ export function deleteChannelMutationOptions(
         { fallback: "Couldn't delete this conversation." },
       );
     },
-    // The roster and its searches only. The open channel's detail query would refetch into the
-    // fresh 404 and flash an error before the navigate-home lands; left alone, it keeps its cache
-    // and the navigation happens with nothing to complain about.
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: channelKeys.list() }),
-        queryClient.invalidateQueries({ queryKey: channelKeys.searches() }),
-      ]),
-  });
-}
+  );

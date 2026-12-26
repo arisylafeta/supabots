@@ -17,7 +17,7 @@ import {
   CreateCredentialResponse,
   RevokeCredentialResponse,
   CheckBotComponentResponse,
-} from "../../../app/src/lib/api/generated/index.zod";
+} from "./support/schemas";
 import {
   assertProblem,
   createExtensionHarness,

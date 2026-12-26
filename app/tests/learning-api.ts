@@ -9,8 +9,10 @@
  */
 
 import type { ZodType } from "zod";
-import * as learning from "../src/lib/api/generated/learning/learning.zod";
-import * as memory from "../src/lib/api/generated/memory/memory.zod";
+import {
+  learningContracts as learning,
+  memoryContracts as memory,
+} from "./support/api-contracts";
 
 export { learning as learningContract, memory as memoryContract };
 

@@ -377,7 +377,7 @@ describe("switching back to Personal", () => {
         confirm: true,
       }),
     ).toEqual({ changed: true, revoked: 1 });
-    expect(revoked).toEqual([row!.sharedVendorUserId]);
+    expect(revoked).toEqual([row!.sharedVendorUserId!]);
     const [after] = await database
       .select()
       .from(mcpServers)

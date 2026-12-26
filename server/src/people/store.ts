@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { type AuditStore, recordAuditEvent } from "../audit/sink";
 import { isConfiguredAdmin, type OpenBotRole, setRole } from "../auth/roles";
 import type { Database } from "../db/client";
 import {
@@ -8,6 +9,7 @@ import {
   userRoles,
   users,
 } from "../db/schema";
+import { parsePageLimit } from "../paging";
 
 /**
  * Everybody who has signed in, and what an administrator may do about them.
@@ -352,3 +354,123 @@ export function createPeopleStore(
     },
   };
 }
+
+export type PersonOpResult =
+  | { ok: true; person: Person }
+  | { ok: false; status: 400 | 404 | 409 | 503; error: string };
+
+const personFail = <S extends 400 | 404 | 409 | 503>(
+  status: S,
+  error: string,
+) => ({ ok: false as const, status, error });
+
+const auditPerson = (
+  auditStore: AuditStore | undefined,
+  actorId: string,
+  eventType:
+    | "person.role_changed"
+    | "person.access_revoked"
+    | "person.access_restored",
+  person: { id: string; email: string },
+  payload: Record<string, unknown> = {},
+) =>
+  auditStore
+    ? recordAuditEvent(auditStore, {
+        eventType,
+        targetType: "person",
+        targetId: person.id,
+        actorUserId: actorId,
+        payload: { email: person.email, ...payload },
+      })
+    : Promise.resolve();
+
+async function withTargetPerson(
+  peopleStore: PeopleStore | undefined,
+  targetId: string,
+  fn: (store: PeopleStore, person: Person) => Promise<PersonOpResult>,
+): Promise<PersonOpResult> {
+  if (!peopleStore) return personFail(503, "People are not available.");
+  const person = await peopleStore.find(targetId);
+  return person
+    ? fn(peopleStore, person)
+    : personFail(404, "That person is not here.");
+}
+
+export async function listPeoplePage(
+  peopleStore: PeopleStore | undefined,
+  url: URL,
+): Promise<
+  | { ok: true; page: PeoplePage }
+  | { ok: false; status: 400 | 503; error: string }
+> {
+  if (!peopleStore) return personFail(503, "People are not available.");
+  const parsed = parsePageLimit(url.searchParams.get("limit"), MAX_PAGE);
+  if (!parsed.ok) return personFail(400, parsed.error);
+  const search = url.searchParams.get("search");
+  if (search !== null && search.length > 200)
+    return personFail(400, "A search of at most 200 characters is required.");
+  const cursor = url.searchParams.get("cursor");
+  return {
+    ok: true,
+    page: await peopleStore.list({
+      ...(search ? { search } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+    }),
+  };
+}
+
+export const changePersonRole = (
+  peopleStore: PeopleStore | undefined,
+  auditStore: AuditStore | undefined,
+  actorId: string,
+  targetId: string,
+  role: "admin" | "user",
+): Promise<PersonOpResult> =>
+  withTargetPerson(peopleStore, targetId, async (store, p) => {
+    if (p.configuredAdmin && role !== "admin")
+      return personFail(
+        409,
+        "This deployment names that address in INITIAL_ADMIN_EMAILS, so they stay an administrator. Change the configuration instead.",
+      );
+    if (actorId === targetId && role !== "admin")
+      return personFail(409, "You can't remove your own admin role.");
+    if (p.role !== role) {
+      await store.setRole(targetId, role);
+      await auditPerson(auditStore, actorId, "person.role_changed", p, {
+        from: p.role,
+        to: role,
+      });
+    }
+    return { ok: true, person: (await store.find(targetId)) ?? p };
+  });
+
+export const setPersonAccess = (
+  peopleStore: PeopleStore | undefined,
+  auditStore: AuditStore | undefined,
+  actorId: string,
+  targetId: string,
+  revoked: boolean,
+): Promise<PersonOpResult> =>
+  withTargetPerson(peopleStore, targetId, async (store, p) => {
+    if (p.configuredAdmin && revoked)
+      return personFail(
+        409,
+        "This deployment names that address in INITIAL_ADMIN_EMAILS, so they cannot be removed here. Change the configuration instead.",
+      );
+    if (revoked && actorId === targetId)
+      return personFail(409, "You cannot remove your own access.");
+    if (p.revoked !== revoked) {
+      await (revoked
+        ? store.revoke(targetId, actorId)
+        : store.restore(targetId));
+      await auditPerson(
+        auditStore,
+        actorId,
+        revoked ? "person.access_revoked" : "person.access_restored",
+        p,
+      );
+    }
+    if (revoked) await store.retireOwned(targetId, actorId);
+    return { ok: true, person: (await store.find(targetId)) ?? p };
+  });

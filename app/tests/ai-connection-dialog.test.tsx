@@ -3,12 +3,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { compile } from "tailwindcss";
-import { parse } from "yaml";
-import type { AiConnection } from "@/lib/api/generated/model";
+import type { AiConnection } from "@/lib/api/models";
 import {
   GetAiConnectionResponse,
   ReplaceAiConnectionBody,
-} from "@/lib/api/generated/models/models.zod";
+} from "./support/api-contracts";
+import { AI_CONNECTION_KEY_REFUSED_EXAMPLE } from "./support/api-mocks";
 import { personBody } from "./accounts-api";
 
 /**
@@ -50,28 +50,7 @@ const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
 
-/** The spec, for the refusal the server answers with: its own example, word for word. */
-const spec = parse(
-  readFileSync(join(APP, "..", "api", "openapi.yaml"), "utf8"),
-) as {
-  components: {
-    responses: Record<
-      string,
-      {
-        content: {
-          "application/problem+json": {
-            examples: Record<string, { value: Record<string, unknown> }>;
-          };
-        };
-      }
-    >;
-  };
-};
-const REFUSED =
-  spec.components.responses.AiConnectionRefused?.content[
-    "application/problem+json"
-  ].examples.keyRefused?.value;
-if (!REFUSED) throw new Error("the spec has no keyRefused example");
+const REFUSED: Record<string, unknown> = AI_CONNECTION_KEY_REFUSED_EXAMPLE;
 
 const GOOD_KEY = "sk-ant-api03-good";
 const BAD_KEY = "sk-ant-api03-refused";

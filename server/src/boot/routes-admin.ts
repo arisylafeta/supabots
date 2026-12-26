@@ -10,45 +10,28 @@ import {
   AuditQueryError,
   type AuditReader,
   type AuditStore,
-  auditEventsToCsv,
   auditQueryFromUrl,
   DEPLOYMENT_INITIATOR,
-  readAuditExportRows,
   recordAuditEvent,
 } from "../audit";
+import { exportAuditCsv } from "../audit/export";
 import { type AppVariables, requireAdmin } from "../auth/guards";
 import type { IdentityProviderStore } from "../auth/identity-provider-store";
 import type { DeploymentConfig } from "../config";
 import type { CredentialAdminService } from "../credentials";
 import type { ModelCatalogueReader } from "../model-catalogue";
-import { parsePageLimit } from "../paging";
-import { MAX_PAGE, type PeopleStore } from "../people/store";
+import {
+  changePersonRole,
+  listPeoplePage,
+  type PeopleStore,
+  setPersonAccess,
+} from "../people/store";
 import type { RoutineRunner } from "../routines/runner";
 import type { ModelCompleter } from "../routing/model";
 import type { PackageStatusReader } from "../tenant-package";
 import { defineRouteModule, type RouteModule } from "../transport/factory";
 import type { ServerModule } from "./module";
 import { createAdminCredentialRoutes } from "./routes-admin-credentials";
-
-async function recordPersonEvent(
-  auditStore: AuditStore | undefined,
-  context: { var: AppVariables },
-  eventType:
-    | "person.role_changed"
-    | "person.access_revoked"
-    | "person.access_restored",
-  person: { id: string; email: string },
-  payload: Record<string, unknown>,
-) {
-  if (!auditStore) return;
-  await recordAuditEvent(auditStore, {
-    eventType,
-    targetType: "person",
-    targetId: person.id,
-    actorUserId: context.var.actor.id,
-    payload: { email: person.email, ...payload },
-  });
-}
 
 export function createAdminCoreModule(deps: {
   config: DeploymentConfig;
@@ -78,222 +61,114 @@ export function createAdminCoreModule(deps: {
   } = deps;
 
   const admin = new Hono<{ Variables: AppVariables }>();
+  const adminOnly: MiddlewareHandler<{ Variables: AppVariables }> = async (
+    c,
+    next,
+  ) => requireAdmin(c) ?? (await next());
+  admin.use("*", requireUser, adminOnly);
 
-  admin.get("/status", requireUser, (context) => {
-    const denied = requireAdmin(context);
-    return denied ?? context.json({ status: "ok" });
-  });
+  admin.get("/status", (c) => c.json({ status: "ok" }));
 
-  admin.get("/audit-events", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!auditReader) {
-      return context.json({ error: "Audit logging is not configured." }, 503);
-    }
+  admin.get("/audit-events", async (c) => {
+    if (!auditReader)
+      return c.json({ error: "Audit logging is not configured." }, 503);
     try {
-      const url = new URL(context.req.url);
+      const url = new URL(c.req.url);
       const format = url.searchParams.get("format");
-      if (
-        format !== null &&
-        format !== "" &&
-        format !== "json" &&
-        format !== "csv"
-      ) {
-        return context.json(
+      if (format && format !== "json" && format !== "csv") {
+        return c.json(
           { error: 'Query parameter "format" must be "json" or "csv".' },
           400,
         );
       }
       if (format === "csv") {
-        const query = auditQueryFromUrl(url);
-        const { events, truncated } = await readAuditExportRows(
+        const exp = await exportAuditCsv(
           auditReader,
-          query,
+          auditStore,
+          c.var.actor.id,
+          auditQueryFromUrl(url),
         );
-        if (auditStore) {
-          const { cursor: _cursor, limit: _limit, ...filters } = query;
-          await recordAuditEvent(auditStore, {
-            eventType: "audit.exported",
-            targetType: "audit_trail",
-            actorUserId: context.var.actor.id,
-            payload: { format: "csv", rows: events.length, truncated, filters },
-          });
-        }
-        const day = new Date().toISOString().slice(0, 10);
-        context.header("Content-Type", "text/csv; charset=utf-8");
-        context.header(
+        c.header("Content-Type", "text/csv; charset=utf-8");
+        c.header(
           "Content-Disposition",
-          `attachment; filename="audit-events-${day}.csv"`,
+          `attachment; filename="${exp.filename}"`,
         );
-        if (truncated) {
-          context.header("X-Audit-Export-Truncated", String(events.length));
-        }
-        return context.body(auditEventsToCsv(events));
+        if (exp.truncated)
+          c.header("X-Audit-Export-Truncated", String(exp.rows));
+        return c.body(exp.csv);
       }
-      return context.json(await auditReader.list(auditQueryFromUrl(url)));
+      return c.json(await auditReader.list(auditQueryFromUrl(url)));
     } catch (error) {
-      if (error instanceof AuditQueryError) {
-        return context.json({ error: error.message }, 400);
-      }
+      if (error instanceof AuditQueryError)
+        return c.json({ error: error.message }, 400);
       throw error;
     }
   });
 
-  admin.get("/people", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!peopleStore) {
-      return context.json({ error: "People are not available." }, 503);
-    }
-    const url = new URL(context.req.url);
-    const parsed = parsePageLimit(url.searchParams.get("limit"), MAX_PAGE);
-    if (!parsed.ok) return context.json({ error: parsed.error }, 400);
-    const search = url.searchParams.get("search");
-    if (search !== null && search.length > 200) {
-      return context.json(
-        { error: "A search of at most 200 characters is required." },
-        400,
-      );
-    }
-    const cursor = url.searchParams.get("cursor");
-    return context.json(
-      await peopleStore.list({
-        ...(search ? { search } : {}),
-        ...(cursor ? { cursor } : {}),
-        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
-      }),
+  admin.get("/people", async (c) => {
+    const res = await listPeoplePage(peopleStore, new URL(c.req.url));
+    return res.ok ? c.json(res.page) : c.json({ error: res.error }, res.status);
+  });
+
+  admin.post("/people/:userId/role", async (c) => {
+    const role = (
+      (await c.req.json().catch(() => null)) as { role?: unknown } | null
+    )?.role;
+    if (role !== "admin" && role !== "user")
+      return c.json({ error: "A role of admin or user is required." }, 400);
+    const res = await changePersonRole(
+      peopleStore,
+      auditStore,
+      c.var.actor.id,
+      c.req.param("userId"),
+      role,
     );
+    return res.ok
+      ? c.json({ person: res.person })
+      : c.json({ error: res.error }, res.status);
   });
 
-  admin.post("/people/:userId/role", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!peopleStore) {
-      return context.json({ error: "People are not available." }, 503);
-    }
-    const body = await context.req.json().catch(() => null);
-    const role = (body as { role?: unknown } | null)?.role;
-    if (role !== "admin" && role !== "user") {
-      return context.json(
-        { error: "A role of admin or user is required." },
-        400,
-      );
-    }
-    const userId = context.req.param("userId");
-    const person = await peopleStore.find(userId);
-    if (!person)
-      return context.json({ error: "That person is not here." }, 404);
-    if (person.configuredAdmin && role !== "admin") {
-      return context.json(
-        {
-          error:
-            "This deployment names that address in INITIAL_ADMIN_EMAILS, so they stay an administrator. Change the configuration instead.",
-        },
-        409,
-      );
-    }
-    if (context.var.actor.id === userId && role !== "admin") {
-      return context.json(
-        { error: "You can't remove your own admin role." },
-        409,
-      );
-    }
-    if (person.role !== role) {
-      await peopleStore.setRole(userId, role);
-      await recordPersonEvent(
-        auditStore,
-        context,
-        "person.role_changed",
-        person,
-        { from: person.role, to: role },
-      );
-    }
-    return context.json({ person: await peopleStore.find(userId) });
+  admin.post("/people/:userId/access", async (c) => {
+    const revoked = (
+      (await c.req.json().catch(() => null)) as { revoked?: unknown } | null
+    )?.revoked;
+    if (typeof revoked !== "boolean")
+      return c.json({ error: "revoked must be true or false." }, 400);
+    const res = await setPersonAccess(
+      peopleStore,
+      auditStore,
+      c.var.actor.id,
+      c.req.param("userId"),
+      revoked,
+    );
+    return res.ok
+      ? c.json({ person: res.person })
+      : c.json({ error: res.error }, res.status);
   });
 
-  admin.post("/people/:userId/access", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!peopleStore) {
-      return context.json({ error: "People are not available." }, 503);
-    }
-    const body = await context.req.json().catch(() => null);
-    const revoked = (body as { revoked?: unknown } | null)?.revoked;
-    if (typeof revoked !== "boolean") {
-      return context.json({ error: "revoked must be true or false." }, 400);
-    }
-    const userId = context.req.param("userId");
-    const person = await peopleStore.find(userId);
-    if (!person)
-      return context.json({ error: "That person is not here." }, 404);
-    if (person.configuredAdmin && revoked) {
-      return context.json(
-        {
-          error:
-            "This deployment names that address in INITIAL_ADMIN_EMAILS, so they cannot be removed here. Change the configuration instead.",
-        },
-        409,
-      );
-    }
-    if (revoked && context.var.actor.id === userId) {
-      return context.json({ error: "You cannot remove your own access." }, 409);
-    }
-    if (person.revoked !== revoked) {
-      if (revoked) await peopleStore.revoke(userId, context.var.actor.id);
-      else await peopleStore.restore(userId);
-      await recordPersonEvent(
-        auditStore,
-        context,
-        revoked ? "person.access_revoked" : "person.access_restored",
-        person,
-        {},
-      );
-    }
-    if (revoked) await peopleStore.retireOwned(userId, context.var.actor.id);
-    return context.json({ person: await peopleStore.find(userId) });
-  });
-
-  admin.get("/identity-providers", requireUser, async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    if (!identityProviders) {
-      return context.json(
-        { error: "Identity providers are not available." },
-        503,
-      );
-    }
-    return context.json({ providers: await identityProviders.list() });
-  });
-
-  admin.delete(
-    "/identity-providers/:providerId",
-    requireUser,
-    async (context) => {
-      const denied = requireAdmin(context);
-      if (denied) return denied;
-      if (!identityProviders) {
-        return context.json(
-          { error: "Identity providers are not available." },
-          503,
-        );
-      }
-      const providerId = context.req.param("providerId");
-      const removed = await identityProviders.remove(providerId);
-      if (!removed) {
-        return context.json({ error: "There is no such provider." }, 404);
-      }
-      if (auditStore) {
-        await recordAuditEvent(auditStore, {
-          eventType: "identity_provider.removed",
-          targetType: "identity_provider",
-          targetId: providerId,
-          actorUserId: context.var.actor.id,
-          payload: { removedBy: context.var.actor.email },
-        });
-      }
-      return context.json({ removed: true });
-    },
+  admin.get("/identity-providers", async (c) =>
+    !identityProviders
+      ? c.json({ error: "Identity providers are not available." }, 503)
+      : c.json({ providers: await identityProviders.list() }),
   );
+
+  admin.delete("/identity-providers/:providerId", async (c) => {
+    if (!identityProviders)
+      return c.json({ error: "Identity providers are not available." }, 503);
+    const providerId = c.req.param("providerId");
+    if (!(await identityProviders.remove(providerId)))
+      return c.json({ error: "There is no such provider." }, 404);
+    if (auditStore) {
+      await recordAuditEvent(auditStore, {
+        eventType: "identity_provider.removed",
+        targetType: "identity_provider",
+        targetId: providerId,
+        actorUserId: c.var.actor.id,
+        payload: { removedBy: c.var.actor.email },
+      });
+    }
+    return c.json({ removed: true });
+  });
 
   const routes: RouteModule[] = [
     defineRouteModule({
@@ -350,8 +225,8 @@ export function createAdminCoreModule(deps: {
 
   if (routineRunner) {
     const internalRoutines = new Hono();
-    internalRoutines.post("/run", async (context) => {
-      const offered = context.req.header("authorization");
+    internalRoutines.post("/run", async (c) => {
+      const offered = c.req.header("authorization");
       const expected = config.workerSharedSecret
         ? `Bearer ${config.workerSharedSecret}`
         : null;
@@ -380,16 +255,17 @@ export function createAdminCoreModule(deps: {
             );
           }
         }
-        return context.json({ error: "This endpoint is the worker's." }, 401);
+        return c.json({ error: "This endpoint is the worker's." }, 401);
       }
-      const body = await context.req.json().catch(() => null);
-      const routineRunId = (body as { routineRunId?: unknown } | null)
-        ?.routineRunId;
-      if (typeof routineRunId !== "string" || !routineRunId.trim()) {
-        return context.json({ error: "A routineRunId is required." }, 400);
-      }
+      const routineRunId = (
+        (await c.req.json().catch(() => null)) as {
+          routineRunId?: unknown;
+        } | null
+      )?.routineRunId;
+      if (typeof routineRunId !== "string" || !routineRunId.trim())
+        return c.json({ error: "A routineRunId is required." }, 400);
       void routineRunner.run(routineRunId).catch(() => {});
-      return context.json({ accepted: true }, 202);
+      return c.json({ accepted: true }, 202);
     });
     routes.push(
       defineRouteModule({

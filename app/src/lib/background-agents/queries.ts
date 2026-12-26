@@ -10,8 +10,6 @@ import {
   createBackgroundAgent,
   deleteBackgroundAgent,
   detectLocalBackgroundAgents,
-  getBackgroundAgent,
-  getBackgroundAgentSession,
   getDetectedLocalBackgroundAgents,
   grantBotBackgroundAgent,
   importBackgroundAgentRegistry,
@@ -22,7 +20,6 @@ import {
   listBotBackgroundAgents,
   probeBackgroundAgent,
   probeDraftBackgroundAgent,
-  replaceBotBackgroundAgents,
   revokeBotBackgroundAgent,
   rotateBackgroundAgentToken,
   sendBackgroundAgentSessionAction,
@@ -55,114 +52,70 @@ export const backgroundAgentKeys = {
     [...backgroundAgentKeys.all, "session", sessionId] as const,
 };
 
-export function backgroundAgentsQueryOptions(
+const bgQuery = <T, K extends readonly unknown[]>(
+  queryKey: K,
+  queryFn: (ctx: { signal: AbortSignal }) => Promise<T>,
+  staleTime = 15_000,
+) => queryOptions({ queryKey, queryFn, staleTime });
+
+export const backgroundAgentsQueryOptions = (
   options: { includeCatalog?: boolean; includeDetected?: boolean } = {},
-) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.list(options),
-    queryFn: ({ signal }) => listBackgroundAgents({ ...options, signal }),
-    staleTime: 15_000,
-  });
-}
-
-export function backgroundAgentDetailQueryOptions(id: string) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.detail(id),
-    queryFn: ({ signal }) => getBackgroundAgent(id, signal),
-    staleTime: 15_000,
-  });
-}
-
-export function backgroundAgentGrantsQueryOptions(id: string) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.grants(id),
-    queryFn: ({ signal }) => listAgentGrants(id, signal),
-    staleTime: 15_000,
-  });
-}
-
-export function botBackgroundAgentsQueryOptions(botId: string) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.botGrants(botId),
-    queryFn: ({ signal }) => listBotBackgroundAgents(botId, signal),
-    staleTime: 15_000,
-  });
-}
-
-export function backgroundAgentRegistryQueryOptions() {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.registry(),
-    queryFn: ({ signal }) => listBackgroundAgentRegistry(signal),
-    staleTime: 60_000,
-  });
-}
-
-export function detectedLocalBackgroundAgentsQueryOptions() {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.detected(),
-    queryFn: ({ signal }) => getDetectedLocalBackgroundAgents(signal),
-    staleTime: 30_000,
-  });
-}
-
-export function backgroundAgentSessionsQueryOptions(
+) =>
+  bgQuery(backgroundAgentKeys.list(options), ({ signal }) =>
+    listBackgroundAgents({ ...options, signal }),
+  );
+export const backgroundAgentGrantsQueryOptions = (id: string) =>
+  bgQuery(backgroundAgentKeys.grants(id), ({ signal }) =>
+    listAgentGrants(id, signal),
+  );
+export const botBackgroundAgentsQueryOptions = (botId: string) =>
+  bgQuery(backgroundAgentKeys.botGrants(botId), ({ signal }) =>
+    listBotBackgroundAgents(botId, signal),
+  );
+export const backgroundAgentRegistryQueryOptions = () =>
+  bgQuery(
+    backgroundAgentKeys.registry(),
+    ({ signal }) => listBackgroundAgentRegistry(signal),
+    60_000,
+  );
+export const detectedLocalBackgroundAgentsQueryOptions = () =>
+  bgQuery(
+    backgroundAgentKeys.detected(),
+    ({ signal }) => getDetectedLocalBackgroundAgents(signal),
+    30_000,
+  );
+export const backgroundAgentSessionsQueryOptions = (
   filters: {
     botId?: string;
     backgroundAgentId?: string;
     status?: string;
     limit?: number;
   } = {},
-) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.sessions(filters),
-    queryFn: ({ signal }) =>
-      listBackgroundAgentSessions({ ...filters, signal }),
-    staleTime: 8_000,
-  });
-}
-
-export function backgroundAgentSessionDetailQueryOptions(sessionId: string) {
-  return queryOptions({
-    queryKey: backgroundAgentKeys.sessionDetail(sessionId),
-    queryFn: ({ signal }) => getBackgroundAgentSession(sessionId, signal),
-    staleTime: 5_000,
-  });
-}
-
-/** Returns true when a session is still live or awaiting human/Bot attention. */
-export function isActiveBackgroundSession(
-  session: BackgroundAgentSession,
-): boolean {
-  return (
-    session.status === "active" ||
-    session.status === "running" ||
-    session.status === "waiting_permission" ||
-    session.status === "waiting_bot" ||
-    session.status === "waiting_human"
+) =>
+  bgQuery(
+    backgroundAgentKeys.sessions(filters),
+    ({ signal }) => listBackgroundAgentSessions({ ...filters, signal }),
+    8_000,
   );
-}
 
-/** Returns true when a session belongs in the pinned Needs Decision bucket. */
-export function isNeedsDecisionSession(
+export const isActiveBackgroundSession = (
   session: BackgroundAgentSession,
-): boolean {
-  return (
-    Boolean(session.pendingDecision) ||
-    session.status === "waiting_permission" ||
-    session.status === "waiting_human" ||
-    session.runStatus === "waiting_permission" ||
-    session.runStatus === "waiting_input"
-  );
-}
+): boolean =>
+  session.status === "active" ||
+  session.status === "running" ||
+  session.status === "waiting_permission" ||
+  session.status === "waiting_bot" ||
+  session.status === "waiting_human";
 
-/** Convenience hook for listing connected Background Agents. */
-export function useBackgroundAgents(
-  options: { includeCatalog?: boolean; includeDetected?: boolean } = {},
-) {
-  return useQuery(backgroundAgentsQueryOptions(options));
-}
+export const isNeedsDecisionSession = (
+  session: BackgroundAgentSession,
+): boolean =>
+  Boolean(session.pendingDecision) ||
+  session.status === "waiting_permission" ||
+  session.status === "waiting_human" ||
+  session.runStatus === "waiting_permission" ||
+  session.runStatus === "waiting_input";
 
-/** Convenience hook for listing Background Agent sessions / Mission Control runs. */
 export function useBackgroundAgentSessions(
   filters: {
     botId?: string;
@@ -179,63 +132,42 @@ export function useBackgroundAgentSessions(
   });
 }
 
-export function useCreateBackgroundAgent() {
+function useBgInvalidatingMutation<V, R>(
+  mutationFn: (vars: V) => Promise<R>,
+  extraKeys?: (vars: V) => readonly (readonly unknown[])[],
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateBackgroundAgentInput) =>
-      createBackgroundAgent(input),
-    onSuccess: () => {
+    mutationFn,
+    onSuccess: (_data, vars) => {
+      for (const queryKey of extraKeys?.(vars) ?? []) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
       void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
     },
   });
 }
 
-export function useUpdateBackgroundAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      input,
-    }: {
-      id: string;
-      input: UpdateBackgroundAgentInput;
-    }) => updateBackgroundAgent(id, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
-export function useDeleteBackgroundAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => deleteBackgroundAgent(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
-export function useProbeBackgroundAgent() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => probeBackgroundAgent(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
-export function useProbeDraftBackgroundAgent() {
-  return useMutation({
+export const useCreateBackgroundAgent = () =>
+  useBgInvalidatingMutation((input: CreateBackgroundAgentInput) =>
+    createBackgroundAgent(input),
+  );
+export const useUpdateBackgroundAgent = () =>
+  useBgInvalidatingMutation(
+    ({ id, input }: { id: string; input: UpdateBackgroundAgentInput }) =>
+      updateBackgroundAgent(id, input),
+  );
+export const useDeleteBackgroundAgent = () =>
+  useBgInvalidatingMutation((id: string) => deleteBackgroundAgent(id));
+export const useProbeBackgroundAgent = () =>
+  useBgInvalidatingMutation((id: string) => probeBackgroundAgent(id));
+export const useProbeDraftBackgroundAgent = () =>
+  useMutation({
     mutationFn: (input: ProbeDraftInput) => probeDraftBackgroundAgent(input),
   });
-}
-
-export function useToggleBotBackgroundAgentGrant() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
+export const useToggleBotBackgroundAgentGrant = () =>
+  useBgInvalidatingMutation(
+    async ({
       backgroundAgentId,
       botId,
       granted,
@@ -245,51 +177,22 @@ export function useToggleBotBackgroundAgentGrant() {
       botId: string;
       granted: boolean;
       policy?: "auto" | "ask";
-    }) => {
-      if (granted) {
-        return grantBotBackgroundAgent(
-          backgroundAgentId,
-          botId,
-          policy ? { policy } : undefined,
-        );
-      }
-      return revokeBotBackgroundAgent(backgroundAgentId, botId);
-    },
-    onSuccess: (_data, vars) => {
-      void queryClient.invalidateQueries({
-        queryKey: backgroundAgentKeys.grants(vars.backgroundAgentId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: backgroundAgentKeys.botGrants(vars.botId),
-      });
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
-export function useReplaceBotBackgroundAgents() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      botId,
-      backgroundAgentIds,
-    }: {
-      botId: string;
-      backgroundAgentIds: string[];
-    }) => replaceBotBackgroundAgents(botId, backgroundAgentIds),
-    onSuccess: (_data, vars) => {
-      void queryClient.invalidateQueries({
-        queryKey: backgroundAgentKeys.botGrants(vars.botId),
-      });
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
-export function useRotateBackgroundAgentToken() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
+    }) =>
+      granted
+        ? grantBotBackgroundAgent(
+            backgroundAgentId,
+            botId,
+            policy ? { policy } : undefined,
+          )
+        : revokeBotBackgroundAgent(backgroundAgentId, botId),
+    (vars) => [
+      backgroundAgentKeys.grants(vars.backgroundAgentId),
+      backgroundAgentKeys.botGrants(vars.botId),
+    ],
+  );
+export const useRotateBackgroundAgentToken = () =>
+  useBgInvalidatingMutation(
+    ({
       id,
       action,
       target,
@@ -298,12 +201,7 @@ export function useRotateBackgroundAgentToken() {
       action: "rotate" | "revoke";
       target: "callback_token" | "webhook_secret";
     }) => rotateBackgroundAgentToken(id, { action, target }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: backgroundAgentKeys.all });
-    },
-  });
-}
-
+  );
 export function useDetectLocalBackgroundAgents() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -313,37 +211,20 @@ export function useDetectLocalBackgroundAgents() {
     },
   });
 }
-
-export function useImportBackgroundAgentRegistry() {
-  return useMutation({
+export const useImportBackgroundAgentRegistry = () =>
+  useMutation({
     mutationFn: (input: {
       url?: string;
       agentId?: string;
       manifest?: unknown;
     }) => importBackgroundAgentRegistry(input),
   });
-}
-
-export function useBackgroundAgentSessionAction() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      sessionId,
-      input,
-    }: {
-      sessionId: string;
-      input: SessionActionInput;
-    }) => sendBackgroundAgentSessionAction(sessionId, input),
-    onSuccess: (_data, vars) => {
-      void queryClient.invalidateQueries({
-        queryKey: backgroundAgentKeys.sessionDetail(vars.sessionId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: backgroundAgentKeys.all,
-      });
-    },
-  });
-}
+export const useBackgroundAgentSessionAction = () =>
+  useBgInvalidatingMutation(
+    ({ sessionId, input }: { sessionId: string; input: SessionActionInput }) =>
+      sendBackgroundAgentSessionAction(sessionId, input),
+    (vars) => [backgroundAgentKeys.sessionDetail(vars.sessionId)],
+  );
 
 const BACKGROUND_AGENT_STREAM_EVENTS = [
   "connected",
@@ -369,10 +250,7 @@ const STREAM_AGENT_EVENTS = new Set<string>([
 ]);
 const STREAM_INVALIDATION_THROTTLE_MS = 1_500;
 
-/**
- * Live SSE subscription to `/api/background-agents/stream` that invalidates scoped query caches
- * on a throttled cadence whenever Background Agent sessions, runs, or permissions change.
- */
+/** Live SSE subscription to `/api/background-agents/stream` with throttled cache invalidation. */
 export function useBackgroundAgentStream(enabled = true) {
   const queryClient = useQueryClient();
   const [connected, setConnected] = useState(false);
@@ -430,18 +308,15 @@ export function useBackgroundAgentStream(enabled = true) {
         withCredentials: true,
       });
       source = es;
-
       const onConnected = () => {
         if (disposed) return;
         setConnected(true);
         retryDelayRef.current = 2_000;
       };
-
       const makeHandler = (eventName: string) => (event: Event) => {
         if (disposed) return;
         setConnected(true);
         retryDelayRef.current = 2_000;
-
         if (STREAM_AGENT_EVENTS.has(eventName)) {
           pendingAgents = true;
         } else {
@@ -450,24 +325,19 @@ export function useBackgroundAgentStream(enabled = true) {
           if (typeof rawData === "string" && rawData.startsWith("{")) {
             try {
               const parsed = JSON.parse(rawData) as { sessionId?: unknown };
-              if (typeof parsed.sessionId === "string" && parsed.sessionId) {
+              if (typeof parsed.sessionId === "string" && parsed.sessionId)
                 pendingSessionIds.add(parsed.sessionId);
-              }
-            } catch {
-              // Ignore malformed SSE payload
-            }
+            } catch {}
           }
         }
         scheduleFlush();
       };
-
       for (const evt of BACKGROUND_AGENT_STREAM_EVENTS) {
         es.addEventListener(
           evt,
           STREAM_CONNECTED_EVENTS.has(evt) ? onConnected : makeHandler(evt),
         );
       }
-
       es.onerror = () => {
         setConnected(false);
         es.close();
@@ -480,7 +350,6 @@ export function useBackgroundAgentStream(enabled = true) {
     };
 
     connect();
-
     return () => {
       disposed = true;
       setConnected(false);

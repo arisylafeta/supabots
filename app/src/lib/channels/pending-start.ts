@@ -71,28 +71,6 @@ export type FailedStart = {
 
 let failedStart: FailedStart | null = null;
 
-/**
- * Home pages that are open while a start fails behind them.
- *
- * Somebody can go back to home before the start fails: home's own link, from the placeholder. That
- * home page took what was stashed when it mounted, which was nothing, and a failure after that has
- * no next home page to wait for. It is the page they are looking at, so it is told.
- */
-const failedStartListeners = new Set<() => void>();
-
-export function stashFailedStart(failed: FailedStart): void {
-  failedStart = failed;
-  for (const listener of failedStartListeners) listener();
-}
-
-/** Called when a start fails; returns the unsubscribe. The listener takes the failure itself. */
-export function onFailedStart(listener: () => void): () => void {
-  failedStartListeners.add(listener);
-  return () => {
-    failedStartListeners.delete(listener);
-  };
-}
-
 export function takeFailedStart(): FailedStart | null {
   const taken = failedStart;
   failedStart = null;

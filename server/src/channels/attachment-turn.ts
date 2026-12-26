@@ -9,7 +9,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import type { Database } from "../db/client";
+import type { Database, DatabaseExecutor } from "../db/client";
 import {
   attachments,
   channelMemberships,
@@ -29,7 +29,10 @@ export function isUuidShaped(value: string): boolean {
  * Restricts attachments to the channel mapped to `threadId` when mapped;
  * degrades to membership-only scoping for unmapped scratch/direct threads.
  */
-export function inTheTurnsChannel(database: Database, threadId: string) {
+export function inTheTurnsChannel(
+  database: DatabaseExecutor,
+  threadId: string,
+) {
   const channelOfThisThread = () =>
     database
       .select({ channelId: intelligenceChannelMappings.channelId })

@@ -1,4 +1,4 @@
-import type { AppSetup } from "@/lib/api/generated/model";
+import type { AppSetup } from "@/lib/api/models";
 
 /**
  * The words an admin Plugins screen uses for the directory's ACTIVE service, and nothing of the

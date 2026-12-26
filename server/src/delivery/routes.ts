@@ -9,6 +9,15 @@ import {
   type OpenTagAgentDeps,
   type PairedApprovals,
 } from "./opentag-agent";
+import {
+  classifyDeliveryError,
+  confirmSmsOp,
+  type DeliveryScopeResolver,
+  ownedScope,
+  registerPushDeviceOp,
+  startChatLinkOp,
+  startSmsVerifyOp,
+} from "./ops";
 import { createExpoPushTransport } from "./push";
 import type { DeliveryRouter } from "./router";
 import type { DeliveryStore } from "./store";
@@ -18,61 +27,22 @@ import {
   type TwilioTransport,
   verifyTwilioRequest,
 } from "./twilio";
-import {
-  DeliveryNotFoundError,
-  DeliveryRefusedError,
-  type DeliveryScope,
-} from "./types";
-export type DeliveryScopeResolver = (
-  owner: string,
-  channelId: string,
-  agentId: string,
-) => Promise<DeliveryScope | null>;
-const targetSchema = z.strictObject({
-  channelId: z.string().min(1),
-  agentId: z.string().min(1),
-});
-async function ownedScope(
-  resolve: DeliveryScopeResolver,
-  owner: string,
-  target: { channelId: string; agentId: string },
-) {
-  const scope = await resolve(owner, target.channelId, target.agentId);
-  if (
-    !scope ||
-    scope.ownerUserId !== owner ||
-    scope.channelId !== target.channelId ||
-    scope.agentId !== target.agentId
-  )
-    throw new DeliveryRefusedError(
-      "Choose an accessible Bot in your conversation.",
-    );
-  return scope;
-}
+import { DeliveryRefusedError, type DeliveryScope } from "./types";
+
+export type { DeliveryScopeResolver } from "./ops";
+
 function errorRoutes<E extends { Variables: AppVariables }>(routes: Hono<E>) {
   routes.onError((error, context) => {
-    if (error instanceof DeliveryNotFoundError)
-      return context.json({ error: error.message }, 404);
-    if (
-      error instanceof DeliveryRefusedError ||
-      error instanceof z.ZodError ||
-      error instanceof SyntaxError
-    )
-      return context.json(
-        {
-          error:
-            error instanceof DeliveryRefusedError
-              ? error.message
-              : "Supply a valid request.",
-        },
-        400,
+    const mapped = classifyDeliveryError(error);
+    if (mapped.unexpected) {
+      console.error(
+        JSON.stringify({ type: "delivery-route-error", errorType: error.name }),
       );
-    console.error(
-      JSON.stringify({ type: "delivery-route-error", errorType: error.name }),
-    );
-    return context.json({ error: "Delivery is unavailable. Try again." }, 503);
+    }
+    return context.json({ error: mapped.message }, mapped.status);
   });
 }
+
 export function createDeliveryRoutes(deps: {
   store: DeliveryStore;
   router: Pick<DeliveryRouter, "receiveNative">;
@@ -83,7 +53,6 @@ export function createDeliveryRoutes(deps: {
     cursor?: string,
   ): Promise<{ channels: unknown[]; nextCursor: string | null }>;
   history(scope: DeliveryScope): Promise<unknown>;
-  /** The OpenTag pairing. Named `slack` for the existing assembly; it serves Slack and Teams. */
   slack?: OpenTagTransport;
   twilio?: TwilioTransport;
   pushProjectId?: string;
@@ -95,7 +64,7 @@ export function createDeliveryRoutes(deps: {
     c.json({
       bindings: await deps.store.listBindings(c.var.actor.id),
       devices: (await deps.store.devices(c.var.actor.id)).map(
-        ({ token: _token, ...device }) => device,
+        ({ token: _t, ...device }) => device,
       ),
       deliveries: await deps.store.history(c.var.actor.id),
       available: {
@@ -110,113 +79,43 @@ export function createDeliveryRoutes(deps: {
     await deps.store.removeBinding(c.var.actor.id, c.req.param("id"));
     return c.body(null, 204);
   });
-  /**
-   * Link a Slack or Teams identity through OpenTag. The one-time code is the challenge id; the person
-   * sends `link <code>` to the OpenTag app, and OpenTag's authenticated sender becomes the binding.
-   * `/slack/start` is kept as the Slack spelling of the same call.
-   */
-  const startChatLink = async (
+  const startChat = async (
     c: Context<{ Variables: AppVariables }>,
     fixed?: "slack" | "teams",
-  ) => {
-    if (!deps.slack)
-      throw new DeliveryRefusedError(
-        "Slack and Teams are not paired with OpenTag on this deployment.",
-      );
-    const input = targetSchema
-      .extend({ platform: z.enum(["slack", "teams"]).optional() })
-      .parse(await c.req.json());
-    const platform = fixed ?? input.platform ?? "slack";
-    const scope = await ownedScope(deps.scopeFor, c.var.actor.id, input);
-    const code = await deps.store.challenge(scope, platform, null);
-    return c.json({
-      platform,
-      code,
-      command: `link ${code}`,
+  ) =>
+    c.json({
+      ...(await startChatLinkOp(
+        deps,
+        c.var.actor.id,
+        await c.req.json(),
+        fixed,
+      )),
       expiresInMinutes: 10,
     });
-  };
-  routes.post("/opentag/start", (c) => startChatLink(c));
-  routes.post("/slack/start", (c) => startChatLink(c, "slack"));
-  routes.post("/teams/start", (c) => startChatLink(c, "teams"));
-  routes.post("/sms/start", async (c) => {
-    if (!deps.twilio)
-      throw new DeliveryRefusedError(
-        "SMS is not configured on this deployment.",
-      );
-    const target = targetSchema
-      .extend({ phone: z.string().regex(/^\+[1-9]\d{7,14}$/) })
-      .parse(await c.req.json());
-    const scope = await ownedScope(deps.scopeFor, c.var.actor.id, target);
-    await deps.twilio.startVerification(target.phone);
-    return c.json({
-      challengeId: await deps.store.challenge(scope, "sms", target.phone),
-    });
-  });
-  routes.post("/sms/confirm", async (c) => {
-    if (!deps.twilio)
-      throw new DeliveryRefusedError(
-        "SMS is not configured on this deployment.",
-      );
-    const input = z
-      .strictObject({
-        challengeId: z.string().uuid(),
-        code: z.string().regex(/^\d{4,10}$/),
-      })
-      .parse(await c.req.json());
-    const challenge = await deps.store.readChallenge(
-      input.challengeId,
-      c.var.actor.id,
-    );
-    if (challenge?.transport !== "sms" || !challenge.address)
-      throw new DeliveryRefusedError(
-        "This phone verification expired or was already used.",
-      );
-    const scope = await ownedScope(deps.scopeFor, c.var.actor.id, challenge);
-    if (scope.threadId !== challenge.threadId)
-      throw new DeliveryRefusedError(
-        "The conversation changed. Start verification again.",
-      );
-    if (!(await deps.twilio.checkVerification(challenge.address, input.code)))
-      throw new DeliveryRefusedError("The verification code was not approved.");
-    if (!(await deps.store.consumeChallenge(challenge.id, c.var.actor.id)))
-      throw new DeliveryRefusedError(
-        "This phone verification was already used.",
-      );
-    return c.json(
-      {
-        binding: await deps.store.bind({
-          ...scope,
-          transport: "sms",
-          identity: challenge.address,
-          realm: deps.twilio.config.accountSid,
-          address: challenge.address,
-        }),
-      },
+  routes.post("/opentag/start", (c) => startChat(c));
+  routes.post("/slack/start", (c) => startChat(c, "slack"));
+  routes.post("/teams/start", (c) => startChat(c, "teams"));
+  routes.post("/sms/start", async (c) =>
+    c.json({
+      challengeId: await startSmsVerifyOp(
+        deps,
+        c.var.actor.id,
+        await c.req.json(),
+      ),
+    }),
+  );
+  routes.post("/sms/confirm", async (c) =>
+    c.json(
+      { binding: await confirmSmsOp(deps, c.var.actor.id, await c.req.json()) },
       201,
-    );
-  });
+    ),
+  );
   routes.post("/devices", async (c) => {
-    if (!deps.pushProjectId)
-      throw new DeliveryRefusedError(
-        "Native push is not configured on this deployment.",
-      );
-    const input = z
-      .strictObject({
-        id: z.string().uuid(),
-        token: z.string().regex(/^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/),
-        projectId: z.string().uuid(),
-        platform: z.enum(["ios", "android"]),
-      })
-      .parse(await c.req.json());
-    if (input.projectId !== deps.pushProjectId)
-      throw new DeliveryRefusedError(
-        "This device belongs to another push project.",
-      );
-    const device = await deps.store.registerDevice({
-      ...input,
-      ownerUserId: c.var.actor.id,
-    });
+    const { device } = await registerPushDeviceOp(
+      deps,
+      c.var.actor.id,
+      await c.req.json(),
+    );
     return c.json(
       { device: { id: device?.id, enabled: device?.enabled } },
       201,
@@ -262,6 +161,7 @@ export function createDeliveryRoutes(deps: {
   });
   return routes;
 }
+
 export function createDeliveryWebhookRoutes(deps: {
   router: Pick<DeliveryRouter, "receive" | "converse" | "notify" | "smsOptOut">;
   store: Pick<
@@ -274,18 +174,13 @@ export function createDeliveryWebhookRoutes(deps: {
     | "botIdentity"
   >;
   scopeFor: DeliveryScopeResolver;
-  /** The OpenTag pairing. Named `slack` for the existing assembly; it serves Slack and Teams. */
   slack?: OpenTagTransport;
   twilio?: TwilioTransport;
-  /** Lets a Slack/Teams card decide an approval and a chat reply answer a Bot's question. */
   approvals?: PairedApprovals;
-  /** Test seam; production uses the responsibilities lane's `ingestSlackEvent`. */
   ingestSlack?: OpenTagAgentDeps["ingestSlack"];
-  /** Redeems OpenBot linked-account codes sent to the Slack app in a DM; cancels one posted in a channel. */
   identity?: OpenTagAgentDeps["identity"];
 }) {
   const routes = new Hono<{ Variables: AppVariables }>();
-  // A paired chat run carries its conversation's history, so it gets a larger envelope.
   const provider = bodyLimit({ maxSize: 256 * 1024 });
   const agentRun = bodyLimit({ maxSize: 4 * 1024 * 1024 });
   routes.use("*", (c, next) =>
@@ -341,8 +236,6 @@ export function createDeliveryWebhookRoutes(deps: {
       const from = params.get("From"),
         id = params.get("MessageSid"),
         text = params.get("Body");
-      // Twilio answers these keywords itself and blocks sends after STOP, so OpenBot records the
-      // state, runs no turn and sends no second reply (Advanced Opt-Out guidance).
       const keyword = smsOptKeyword(params.get("OptOutType"), text);
       if (from && keyword) {
         if (keyword !== "HELP")
@@ -389,33 +282,30 @@ export function createDeliveryWebhookRoutes(deps: {
   return routes;
 }
 
-/** Deployment secrets come from its environment/vault injection; never return this object to UI. */
 export function configuredDeliveryProviders(
   publicBaseUrl: string,
   env: Record<string, string | undefined> = process.env,
 ) {
-  // Provider signatures (Twilio) are computed over the URL the provider was given, which is the
-  // public webhook base (a tunnel or ingress), not necessarily the sign-in origin.
   const webhookBase = env.DELIVERY_PUBLIC_URL?.trim() || publicBaseUrl;
   if (!/^https?:\/\//.test(webhookBase))
     throw new Error("DELIVERY_PUBLIC_URL must be an http(s) URL.");
   const base = new URL(webhookBase).origin;
-  function configured(names: string[]) {
-    if (!names.some((name) => env[name]?.trim())) return null;
-    const missing = names.filter((name) => !env[name]?.trim());
+  const configured = (names: string[]) => {
+    if (!names.some((n) => env[n]?.trim())) return null;
+    const missing = names.filter((n) => !env[n]?.trim());
     if (missing.length)
       throw new Error(
         `Delivery configuration is incomplete: ${missing.join(", ")}.`,
       );
-    return names.map((name) => env[name]?.trim() ?? "");
-  }
+    return names.map((n) => env[n]?.trim() ?? "");
+  };
   const legacySlack = [
     "SLACK_CLIENT_ID",
     "SLACK_CLIENT_SECRET",
     "SLACK_BOT_TOKEN",
     "SLACK_TEAM_ID",
     "SLACK_SIGNING_SECRET",
-  ].filter((name) => env[name]?.trim());
+  ].filter((n) => env[n]?.trim());
   if (legacySlack.length)
     throw new Error(
       `Direct Slack delivery was replaced by the OpenTag pairing. Unset ${legacySlack.join(", ")} and set OPENTAG_SHARED_SECRET (and OPENTAG_URL for proactive messages).`,
@@ -452,7 +342,6 @@ export function configuredDeliveryProviders(
       "EXPO_PROJECT_ID must be the native app's EAS project UUID.",
     );
   return {
-    // Slack and Teams share the OpenTag pairing: inbound turns, cards and proactive delivery.
     slack: opentag,
     teams: opentag,
     sms: smsValues

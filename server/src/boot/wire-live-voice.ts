@@ -12,7 +12,7 @@ import {
 } from "../chat/headless-tools";
 import type { ChannelMessagePart, ChannelMessageToolPart } from "../chat/types";
 import { createHeadlessComputerTools } from "../computer/headless-tools";
-import { DEFAULT_ORGANIZATION_ID } from "../v2/org";
+import { DEFAULT_ORGANIZATION_ID } from "../transport/org";
 import { createPiVoiceBrainRunner } from "../voice/live-sideband";
 import type { LegacyCoworkerServices } from "./compat-types";
 import type { AgentResolverServices } from "./wire-agent-resolver";

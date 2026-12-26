@@ -12,7 +12,7 @@ import {
   ListTeamBotsResponse,
   ListTeamsResponse,
   PublishTeamBotResponse,
-} from "../../../app/src/lib/api/generated/index.zod";
+} from "./support/schemas";
 import {
   ADMIN,
   assertProblem,

@@ -26,20 +26,29 @@ function fixture(
   override: Partial<DeliveryBinding> = {},
   turnHook?: (router: ReturnType<typeof createDeliveryRouter>) => Promise<void>,
 ) {
-  const ownedBinding = { ...binding, ...override };
-  const inbox: DeliveryInbox = {
+  const ownedBinding = {
+    ...binding,
+    ...override,
+    mentionId: override.mentionId ?? binding.mentionId ?? null,
+    optedOutAt: override.optedOutAt ?? binding.optedOutAt ?? null,
+    createdAt: new Date(0),
+  };
+  const inbox: DeliveryInbox & { realm: string; createdAt: Date } = {
     ...scope,
     id: "in",
     bindingId: "binding",
     source: "slack",
+    realm: "T",
     externalId: "event",
     text: "Hi",
     state: "queued",
     error: null,
+    createdAt: new Date(0),
   };
-  const outbound: DeliveryOutbox = {
+  const outbound: DeliveryOutbox & { dedupeKey: string; createdAt: Date } = {
     ...scope,
     id: "out",
+    dedupeKey: "dedupe-1",
     bindingId: "binding",
     deviceId: null,
     transport: "slack",
@@ -49,12 +58,13 @@ function fixture(
     state: "queued",
     error: null,
     providerId: null,
+    createdAt: new Date(0),
   };
   const offered: unknown[] = [];
   const statuses: unknown[] = [];
   const calls: unknown[] = [];
   let live = true;
-  const store = {
+  const store: Parameters<typeof createDeliveryRouter>[0]["store"] = {
     findBinding: async (
       _source: string,
       realm: string,
@@ -71,40 +81,35 @@ function fixture(
     bindingsByUse: async () => [ownedBinding],
     checkInConversations: async () => [],
     devices: async () => [],
-    offerInbox: async (input: unknown) => {
+    offerInbox: async (input) => {
       offered.push(input);
-      return { queued: true, id: "in" };
+      return { queued: true as const, id: "in" };
     },
     inbox: async () => inbox,
-    setInbox: async (_id: string, state: string, error?: string | null) => {
+    setInbox: async (_id, state, error) => {
       statuses.push({ state, error });
     },
-    offerOutbox: async (input: unknown) => {
+    offerOutbox: async (input) => {
       offered.push(input);
       return outbound;
     },
     outbox: async () => outbound,
     startOutbox: async () => outbound,
-    setOutbox: async (
-      _id: string,
-      state: string,
-      error?: string | null,
-      providerId?: string,
-    ) => {
+    setOutbox: async (_id, state, error, providerId) => {
       statuses.push({ state, error, providerId });
     },
     offerReceipt: async () => {},
     removeDevice: async () => {},
     device: async () => null,
-    recordInbox: async (input: Record<string, unknown>) => {
+    recordInbox: async (input) => {
       offered.push({ recorded: input });
       return input.externalId === "seen" ? null : { ...inbox, id: "in2" };
     },
-    setSmsOptOut: async (...input: unknown[]) => {
+    setSmsOptOut: async (...input) => {
       calls.push({ optOut: input });
       return [{ id: "binding", ownerUserId: "owner", channelId: "channel" }];
     },
-    botIdentity: async (agentId: string) => ({ agentId, name: "Research Bot" }),
+    botIdentity: async (agentId) => ({ agentId, name: "Research Bot" }),
   };
   const queue = {
     claim: async ({ kind }: { kind: string }) => [
@@ -420,6 +425,7 @@ test("the person's update routing decides which transports carry each kind", asy
       projectId: "p",
       platform: "ios" as const,
       enabled: true,
+      createdAt: new Date(0),
     },
   ];
   f.store.devices = async () => devices;

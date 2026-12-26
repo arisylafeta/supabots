@@ -31,7 +31,12 @@ import { createCoworkerRoutingService } from "../src/routing/service";
 
 const ACTOR = { id: "u1", email: "person@openbot.test", role: "user" } as const;
 
-const ROSTER = [
+const ROSTER: Array<{
+  id: string;
+  name: string;
+  roleDescription: string;
+  visibility: AgentProfile["visibility"];
+}> = [
   {
     id: "general-assistant",
     name: "General Assistant",

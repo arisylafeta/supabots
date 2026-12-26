@@ -277,10 +277,13 @@ describe("OAuthKit — SSRF refusal on token exchange (via safeFetch)", () => {
     let dialed = 0;
     const kit = createOAuthKit({
       encryptionKey: TEST_KEY,
-      fetchImpl: (async () => {
-        dialed += 1;
-        return Response.json({ access_token: "leaked" });
-      }) as typeof fetch,
+      fetchImpl: Object.assign(
+        async () => {
+          dialed += 1;
+          return Response.json({ access_token: "leaked" });
+        },
+        { preconnect: fetch.preconnect },
+      ),
     });
 
     await expect(
@@ -298,10 +301,13 @@ describe("OAuthKit — SSRF refusal on token exchange (via safeFetch)", () => {
     const kit = createOAuthKit({
       encryptionKey: TEST_KEY,
       dnsLookup: async () => [{ address: "169.254.169.254" }],
-      fetchImpl: (async () => {
-        dialed += 1;
-        return Response.json({ access_token: "leaked" });
-      }) as typeof fetch,
+      fetchImpl: Object.assign(
+        async () => {
+          dialed += 1;
+          return Response.json({ access_token: "leaked" });
+        },
+        { preconnect: fetch.preconnect },
+      ),
     });
 
     await expect(
@@ -318,11 +324,14 @@ describe("OAuthKit — SSRF refusal on token exchange (via safeFetch)", () => {
     const kit = createOAuthKit({
       encryptionKey: TEST_KEY,
       dnsLookup: async () => [{ address: "142.250.190.10" }],
-      fetchImpl: (async () =>
-        new Response(null, {
-          status: 302,
-          headers: { location: "https://evil.example/steal" },
-        })) as typeof fetch,
+      fetchImpl: Object.assign(
+        async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://evil.example/steal" },
+          }),
+        { preconnect: fetch.preconnect },
+      ),
     });
 
     await expect(
