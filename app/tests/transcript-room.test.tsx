@@ -207,7 +207,7 @@ async function say(page: Page, turn: Message[], busy: boolean) {
 async function still(page: Page) {
   await page.evaluate(async () => {
     const viewport = document.querySelector(
-      '[data-slot="message-scroller-viewport"]',
+      '[data-slot="message-list-scroller"]',
     );
     let last = Number.NaN;
     let same = 0;
@@ -224,7 +224,7 @@ async function still(page: Page) {
 function whereIsTheReply(page: Page) {
   return page.evaluate(() => {
     const viewport = document
-      .querySelector('[data-slot="message-scroller-viewport"]')
+      .querySelector('[data-slot="message-list-scroller"]')
       ?.getBoundingClientRect();
     const question = document
       .querySelector('[data-message-id="u5"]')

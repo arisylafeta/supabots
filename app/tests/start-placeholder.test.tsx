@@ -155,7 +155,7 @@ test("the placeholder for a Bot named with @ is that conversation's own screen, 
   await waitFor(() =>
     expect(
       view.container
-        .querySelector('[data-slot="message-scroller-viewport"]')
+        .querySelector('[data-slot="message-list-scroller"]')
         ?.textContent?.includes("Summarize our onboarding policy"),
     ).toBe(true),
   );
