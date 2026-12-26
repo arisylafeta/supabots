@@ -95,9 +95,9 @@ bun run dev                          # app on :3010 with hot reload, server on :
 Scaffold a new 1-file Tool, Background Agent, Action Card, Provider, Skill, or Route in `< 2s`:
 
 ```sh
-bun run scaffold tool board/list_open_decisions
-bun run sync:registries --check
-bun run scorecard:check
+bun run scaffold tool core/list_open_decisions
+bun run sync:registries && bun run sync:registries --check
+bun run scorecard -- --check=constitutional
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the 15-minute contributor quickstart, placement decision
