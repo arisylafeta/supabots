@@ -2,26 +2,269 @@ import type {
   LearningTarget,
   PersonalLearnedSkill,
 } from "@openbot/shared/learning";
-import type { ActionKind, SkinName, SkipReason } from "./base";
-import type { ApprovalRuleDraftRow } from "./types-1";
-import type { ExportAuditEventsParams } from "./types-2";
+import type * as B from "./base";
+import type * as I from "./inferred";
 
-export interface LastCheckIn {
-  outcome: "running" | "quiet" | "raised" | "failed" | "skipped";
-  trigger: "schedule" | "run_now";
-  skipReason: SkipReason | null;
-  why: string | null;
-  itemsRaised: number;
+export type Attachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+};
+export type ConversationGrant = {
+  id: string;
+  threadId: string;
+  botId: string;
+  toolRef: string;
+  effect: string;
+  scope: string;
+  account?: string;
+  kind?: I.ActionKind;
+  createdAt: string;
+};
+export type ConversationMember = {
+  kind: "bot" | "person";
+  id: string;
+  name: string | null;
+  email?: string;
+  creator?: boolean;
+};
+export type ConversationWork = {
+  kind: "handoff" | "routine";
+  key: string;
+  botId: string;
+  botName: string | null;
+  since: string;
+  routineId?: string;
+};
+export type Conversation = {
+  id: string;
+  name: string;
+  botIds: string[];
+  threadId: string;
+  active: boolean;
+  lastMessageAt: string | null;
+  work?: ConversationWork[];
+};
+export type ConversationMessage = {
+  id: string;
+  role: "person" | "bot" | "tool" | "system";
+  personId: string | null;
+  botId: string | null;
+  text: string;
+  status: string;
+  createdAt: string | null;
+  reason?: string;
+  declined?: boolean;
+  answeredBy?: string;
+  consent?: { botId: string; serverId: string };
+  toolCalls?: number;
+  files?: Attachment[];
+};
+export type ConversationSummary = Conversation & {
+  summary: string | null;
+  opening: string | null;
+  lastMessage: string | null;
+  lastMessagePreview?: string | null;
+  lastMessageBotId: string | null;
+  createdAt: string;
+  pinned: boolean;
+  lastReadAt: string | null;
+  canRename: boolean;
+  task: boolean;
+  work: ConversationWork[];
+  busy?: boolean;
+};
+export type QuestionPart = {
+  header: string;
+  question: string;
+  options?: string[];
+};
+export type Question = {
+  id: string;
+  botId: string;
+  conversationBotId: string;
+  threadId: string;
+  channelId?: string;
+  question: string;
+  why?: string;
+  parts?: QuestionPart[];
+  createdAt: string;
+};
+export type Reaction = {
+  messageId: string;
+  agentId: string;
+  emoji: string;
+  createdAt: string;
+};
+export type BotActivityItemKind =
+  | "routine"
+  | "responsibility"
+  | "handoff"
+  | "approval"
+  | "question"
+  | "follow_up";
+export type BotActivityItem = {
+  id: string;
+  kind: BotActivityItemKind;
+  title: string;
+  detail: string | null;
+  status: string;
+  at: string;
+  channelId: string | null;
+  needsYou: boolean;
+  stoppable: boolean;
+  cancellable: boolean;
+};
+export type BotActivity = Record<
+  "inProgress" | "scheduled" | "onDemand" | "completed",
+  BotActivityItem[]
+>;
+export type BotAttention = {
+  botId: string;
+  name: string;
+  questions: number;
+  approvals: number;
+  handoffs: number;
+  unread: number;
+  paused: boolean;
+  notify: I.BotNotify;
+  items: number;
+  tasks: { needsInput: number; ready: number; failed: number };
+  waitingIn: string | null;
+};
+export type BotAttentionPage = B.Page<"attention", BotAttention> & {
+  lastPingId: string | null;
+};
+export type CreateCheckInRequest = {
+  botId: string;
+  conversationId: string;
+  focus?: string;
+  subject?: string;
+  sourceLink?: string | null;
+  intervalMinutes?: number;
+  enabled?: boolean;
+};
+export type UpdateCheckInRequest = Pick<
+  CreateCheckInRequest,
+  "focus" | "intervalMinutes" | "enabled"
+>;
+export type GoalTriggerFilter = {
+  eventTypes?: string[];
+  field?: { path: string; equals: string };
+};
+export type GoalTriggerKind =
+  | "webhook"
+  | "github"
+  | "linear"
+  | "sentry"
+  | "pagerduty"
+  | "email"
+  | "slack";
+export type GoalTriggerConfig =
+  | {
+      kind: "webhook" | "linear" | "sentry" | "pagerduty";
+      filter?: GoalTriggerFilter;
+    }
+  | { kind: "github"; repository?: string; filter?: GoalTriggerFilter }
+  | { kind: "email"; allowedSenders?: string[]; filter?: GoalTriggerFilter }
+  | {
+      kind: "slack";
+      teamId: string;
+      mode: "mention" | "phrase" | "reaction" | "message";
+      phrases?: string[];
+      reactions?: string[];
+      channels?: string[];
+    };
+export type GoalTrigger = {
+  id: string;
+  goalId: string;
+  kind: GoalTriggerKind;
+  config: GoalTriggerConfig;
+  hasSecret: boolean;
+  enabled: boolean;
+  path: string | null;
+  address: string | null;
+  emailConfigured?: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+export type GoalTriggerResponse = {
+  trigger: GoalTrigger;
+  sharedApps?: I.SharedAppsAfterChange;
+};
+export type GoalTriggerWithSecret = GoalTriggerResponse & {
+  secret: string | null;
+};
+export type TaskSteer = { text: string; at: string };
+export type TaskTurn = {
+  askId: string;
   startedAt: string;
-  finishedAt: string | null;
-}
-export interface LearnedSkill {
+  endedAt: string;
+  workedSeconds: number;
+  runs: number;
+  model: string | null;
+};
+export type InvitationSender = { name: string | null; email: string };
+export type Invitation = {
+  id: string;
+  organization: { id: string; slug: string; name: string };
+  role: I.AssignableRole;
+  status: string;
+  invitedBy: InvitationSender;
+  createdAt: string;
+  expiresAt: string;
+};
+export type OrganizationInvitation = {
+  id: string;
+  email: string;
+  role: I.AssignableRole;
+  status: string;
+  invitedBy: InvitationSender;
+  createdAt: string;
+  expiresAt: string;
+};
+export type OrganizationInvitationResponse = {
+  invitation: OrganizationInvitation;
+  delivery: "emailed" | "link";
+};
+export type LinkedAccount = {
+  id: string;
+  provider: "slack" | "github";
+  title: string;
+  handle: string | null;
+  status: string;
+  createdAt: string;
+};
+export type GitHubAuthorization = {
+  provider: "github";
+  authorizationUrl: string;
+};
+export type SlackLinkCode = {
+  provider: "slack";
+  code: string;
+  expiresAt: string;
+  instruction: string;
+};
+export type SkillSharingOutcomeSharing = "requested" | "approved" | "declined";
+export type SkillSharingOutcome = {
+  skillName: string;
+  sharing: SkillSharingOutcomeSharing;
+};
+export type SkillSharingRequest = {
+  id: string;
+  personId: string;
+  name: string;
+  skillName: string;
+  requestedAt: string;
+};
+export type LearnedSkill = {
   name: string;
   description: string;
   files: { path: string; text: string | null }[];
   recordings?: { id: string; title: string | null; available: boolean }[];
-}
-export interface LearningAutomatic {
+};
+export type LearningAutomatic = {
   state:
     | "off"
     | "saved"
@@ -35,7 +278,7 @@ export interface LearningAutomatic {
   instructions?: string;
   canCreate?: boolean;
   createError?: string;
-}
+};
 export type LearningEvidence =
   | {
       kind: "conversation";
@@ -58,7 +301,8 @@ export type LearningEvidence =
       eventCount: number;
       events: { seq: number; name: string; offsetMs: number }[];
     };
-export interface LearningProposal {
+export type LearningEvidenceList = { evidence: LearningEvidence[] };
+export type LearningProposal = {
   id: string;
   runId: string;
   operation: "add" | "update" | "remove";
@@ -69,14 +313,18 @@ export interface LearningProposal {
   createdAt: string;
   reviewedAt: string | null;
   publishedSkillId: string | null;
-}
-export interface LearningReview {
+};
+export type LearningProposalDetail = LearningProposal & {
+  files: { path: string; content: string }[];
+  insights: { id: string; statement: string; impact: string }[];
+};
+export type LearningReview = {
   proposalId: string;
   operation: "add" | "update" | "remove";
   status: "approved" | "rejected";
   publishedSkillId: string | null;
-}
-export interface LearningRun {
+};
+export type LearningRun = {
   id: string;
   status: string;
   triggerSource: "automatic" | "manual";
@@ -87,295 +335,55 @@ export interface LearningRun {
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
-}
-export interface LearningSettings {
+};
+export type LearningSettings = {
   enabled: boolean;
   defaultTarget: LearningTarget | null;
-  bots: { [key: string]: LearningTarget | null };
+  bots: Record<string, LearningTarget | null>;
   personalReview: "admins" | "people";
-}
-export interface LinkedAccount {
-  id: string;
-  provider: "slack" | "github";
-  title: string;
-  handle: string | null;
-  status: string;
-  createdAt: string;
-}
-export type LinkedAccountProvider = { id: "slack" | "github"; title: string };
-export type ListAuditEventsParams = ExportAuditEventsParams & {
-  limit?: number;
-  cursor?: string;
 };
-export type ListBotsScope = "caller" | "organization";
-export interface Memory {
-  id: string;
-  content: string;
-  provenance: string;
-  sourceId: string | null;
-  enabled: boolean;
-  reviewState: "unreviewed" | "confirmed" | "edited";
-  formedBy: "person" | "import" | "bot" | "intelligence";
-  formedByBotId: string | null;
-  sourceApp: string | null;
-  sourceLink: string | null;
-  observedAt: string | null;
-  scope?: "user_global" | "bot_private";
-  kind?: "semantic" | "procedural" | "episodic";
-  pinned?: boolean;
-  sourceRef?: string | null;
-  supersededBy?: string | null;
-  isActive?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface MemorySource {
-  id: string;
-  botId: string;
-  toolRef: string;
-  title: string;
-  args: { [key: string]: unknown };
-  enabled: boolean;
-  syncStatus: string;
-  syncError: string | null;
-  lastSyncAt: string | null;
-  nextSyncAt: string;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface MemorySourceTool {
-  ref: string;
-  title: string;
-  description: string;
-  inputSchema: { [key: string]: unknown };
-}
-export interface MinimumClients {
-  web?: string;
-  desktop?: string;
-  mobile?: string;
-  recorder?: string;
-}
-export interface ModelChoice {
-  model: string | null;
-  effort: string | null;
-  unverified?: { model: string; label: string };
-}
-export interface ModelOption {
-  id: string;
-  label: string;
-  provider?: string;
-  providerLabel?: string;
-  vendor?: string;
-  efforts?: string[];
-  defaultEffort?: string;
-}
-export interface ModelUsage {
-  days: number;
-  summary: {
-    model: string;
-    source: string;
-    runs: number;
-    refused: number;
-    people: number;
-    lastUsedAt: string;
-  }[];
-  recent: {
-    id: string;
-    email: string | null;
-    agentId: string;
-    model: string;
-    source: string;
-    allowed: boolean;
-    createdAt: string;
-  }[];
-}
-export type NetworkMode =
-  | "allow_all"
-  | "defaults_plus_allowlist"
-  | "allowlist_only";
-export type NetworkPolicyCandidateScopeKind = "organization" | "group" | "team";
-export interface NetworkReplayReport {
-  scanned: number;
-  covered: number;
-  wouldBlock: number;
-  wouldAllow: number;
-  undecided: number;
-  unchanged: number;
-  hosts: {
-    host: string;
-    change: "block" | "allow";
-    visits: number;
-    bots: string[];
-    lastVisit: string;
-  }[];
-  sites: number;
-}
-export interface NotificationTransportOption {
-  id: "push" | "slack" | "teams" | "sms";
-  title: string;
-}
-export interface NudgeEvent {
-  nudge: string;
-  action: "shown" | "clicked" | "dismissed";
-  place: "card" | "settings";
-  surface: "web" | "desktop";
-}
-export interface OidcIdentityProviderRequest {
-  protocol: "oidc";
-  id: string;
-  domain: string;
-  issuer: string;
-  clientId: string;
-  clientSecret: string;
-}
-export type OnboardingStatus = { step: number; completedAt: string | null };
-export interface Organization {
-  personal: boolean;
-  id: string;
-  slug: string;
+export type UpdateLearningSettingsRequest = Partial<LearningSettings>;
+export type LearningConfiguration = {
+  settings: LearningSettings;
+  automatic: LearningAutomatic | null;
+  organizationSpaceId?: string | null;
+};
+export type LearningPerson = {
+  personId: string;
   name: string;
-  role: string;
-  active: boolean;
-}
-export interface OrganizationMember {
-  removable: boolean;
-  assignableRoles: string[];
-  id: string;
-  email: string;
-  name: string | null;
-  image: string | null;
-  role: string;
-  joinedAt: string;
-}
-export type OrganizationSettingsContextComputerMode =
-  | "per-person"
-  | "shared"
-  | "none";
-export type PersonApprovalRule = ApprovalRuleDraftRow & {
-  id: string;
-  account: string | null;
-  kind: ActionKind | null;
-  createdAt: string;
+  containerId: string;
+  proposals: LearningProposal[] | null;
 };
-export interface PersonBrowserWindowOpened {
-  ok: true;
-  computerId: string;
-  browser: "chrome" | "msedge" | "chromium";
-  window: "native" | "screen";
-  narration: "own" | "external";
-}
-export interface PersonCapabilities {
-  capabilities: { [key: string]: boolean };
-  enforced: boolean;
-}
-export interface PersonLearning {
+export type LearningSpace = {
+  containerId: string;
+  kind: "recordings" | "conversations";
+  label: string;
+  proposals: LearningProposal[] | null;
+  latestRun: LearningRun | null;
+  unavailable?: "learning-off";
+};
+export type PersonLearning = {
   mode: "closed" | "open" | "choose";
   sharingAllowed: boolean;
   autoApprove: boolean | null;
   skills: PersonalLearnedSkill[] | null;
   unavailable?: "off" | "unavailable";
-}
+};
 export type PersonLearningChoices = Pick<
   PersonLearning,
   "mode" | "autoApprove"
 >;
-export interface PersonRealBrowserOpened {
-  ok: true;
-  opened: "real" | "store";
-  browser: "chrome" | "msedge";
-}
-export interface PlaygroundDraftSource {
-  html: string;
-  css: string;
-  jsFunctions: string;
-  argumentSchema: { [key: string]: unknown };
-  sampleArguments: { [key: string]: unknown };
-}
-export interface Preferences {
-  messageListEmphasis: "agent" | "thread";
-  selfHostBannerDismissed: boolean;
-  dismissedNotices: string[];
-  readonly noticesDue?: readonly string[];
-  narration: ("on" | "off") | null;
-  skin: SkinName;
-  proactive: "on" | "off";
-  readonly starterTourChannelId?: string;
-}
-export interface ProductEvent {
-  kind: "result_viewed" | "result_copied";
-  threadId: string;
-  messageId: string;
-  runId?: string;
-  surface: "web" | "desktop" | "mobile";
-}
-export interface QuestionPart {
-  header: string;
-  question: string;
-  options?: string[];
-}
-export interface Reaction {
-  messageId: string;
-  agentId: string;
-  emoji: string;
-  createdAt: string;
-}
-export interface Recording {
-  id: string;
-  title: string | null;
-  recordedAt: string;
-  ended: "succeeded" | "stopped" | "sending" | "unknown" | "missing";
-  reason: string | null;
-}
-export interface RecordingTitles {
+export type PersonLearningReview = {
+  canReview: boolean;
+  autoApprove: boolean | null;
+  approved: number;
+  modelProblem?: string;
+  spaces: LearningSpace[];
+};
+export type RecordingSkill = {
+  containerId: string;
+  proposal: LearningProposal;
+};
+export type RecordingTitles = {
   recordings: { id: string; title: string | null }[];
-}
-export type ReviewerGuidanceCheck = { ok: boolean; error?: string };
-export interface ReviewerGuidanceReplaySample {
-  calls: number;
-  skippedSafety: number;
-}
-export interface Routine {
-  id: string;
-  botId: string;
-  schedule: string;
-  cron: string;
-  timezone: string;
-  instruction: string;
-  title: string | null;
-  conversation: {
-    id: string;
-    name: string | null;
-    title: string | null;
-    gone: boolean;
-  };
-  enabled: boolean;
-  nextRunAt: string;
-  lastRun: { status: string | null; at: string | null } | null;
-  goalId: string | null;
-  createdAt: string;
-}
-export interface RoutineRun {
-  id: string;
-  status: string;
-  startedAt: string;
-  finishedAt: string | null;
-  error: string | null;
-  source: "schedule" | "run_now" | "trigger";
-}
-export type RuleCheck = { ok: boolean; error?: string; problems?: unknown[] };
-export interface SamlIdentityProviderRequest {
-  protocol: "saml";
-  id: string;
-  domain: string;
-  issuer: string;
-  entryPoint: string;
-  metadata: string;
-}
-export interface SavedLogin {
-  id: string;
-  origin: string;
-  username: string;
-  createdAt: string;
-  updatedAt: string;
-  lastUsedAt: string | null;
-}
+};

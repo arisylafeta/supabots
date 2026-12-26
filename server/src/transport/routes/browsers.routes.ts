@@ -1,13 +1,9 @@
 import { computerAccessCheck } from "../../agents/computer-access";
-import type { AgentProfileStore } from "../../agents/profile-store";
-import type { AuditStore } from "../../audit/sink";
-import type { BotBrowserRouteDeps } from "../../browser/bot-browser-state";
 import {
   createDirectBotBrowserService,
   createDirectPersonBrowserService,
 } from "../../browser/direct-service";
-import type { BrowserRouteDeps } from "../../browser/routes";
-import type { ComputerGateway } from "../../computer/gateway";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
 
 const route = O.tagOp("Browsers");
@@ -15,21 +11,8 @@ const route = O.tagOp("Browsers");
 const NO_COMP = "This Supabots has no computer set up for its Bots.";
 const NO_BROWSER = "This Supabots has no browser set up for people.";
 
-export interface BrowsersRouteDeps {
-  computerGateway?: ComputerGateway;
-  agentProfileStore?: AgentProfileStore;
-  auditStore?: AuditStore;
-  coworker?: {
-    browser?: Omit<BrowserRouteDeps, "requireUser" | "auditStore">;
-    botBrowser?: Omit<
-      BotBrowserRouteDeps,
-      "gateway" | "auditStore" | "botName"
-    >;
-  };
-}
-
 /** Org-scoped Bot Browser & Person Browser routes (13 chained routes). */
-export function createBrowsersRoutes(deps: BrowsersRouteDeps) {
+export function createBrowsersRoutes(deps: TransportDeps) {
   const canUseBot = deps.agentProfileStore
     ? computerAccessCheck(deps.agentProfileStore)
     : async () => true;
@@ -67,7 +50,7 @@ export function createBrowsersRoutes(deps: BrowsersRouteDeps) {
     if (!botSvc) return O.unavail(c, NO_COMP, "computer_not_configured");
     const id = c.req.param("botId") ?? "";
     if (!(await canUseBot(c.var.actor, id)))
-      return O.problem(c, 404, "There is no such Bot.");
+      return O.notFound(c, "There is no such Bot.");
     return O.forwardJson(c, await fn(botSvc, id));
   }
 

@@ -1,16 +1,25 @@
 import { z } from "zod";
-import type { AuditStore } from "../../audit/sink";
-import type { OnboardingStore } from "../../people/onboarding";
-import type { ProfileStore } from "../../people/profile";
+import { recordAuditEvent } from "../../audit/sink";
+import {
+  githubAuthorizationUrl,
+  githubRedirectUri,
+  sealGithubState,
+} from "../../identity/github-oauth";
+import { PROVIDERS } from "../../identity/providers";
 import {
   changePersonRole,
   listPeoplePage,
-  type PeopleStore,
   setPersonAccess,
 } from "../../people/store";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route = O.tagOp("People");
+const rKey = O.tagOp("API keys");
+const rSes = O.tagOp("Sessions");
+const rLnk = O.tagOp("Linked accounts");
+const P = "/people/:personId";
 const profilePatchSchema = z.strictObject({
   name: z.string().trim().min(1).max(100),
 });
@@ -46,18 +55,29 @@ export const mapPerson = (raw: RawPerson) => ({
   configuredAdmin: Boolean(raw.configuredAdmin),
 });
 
-export interface PeopleRouteDeps {
-  config: { version?: string };
-  peopleStore?: PeopleStore;
-  profileStore?: ProfileStore;
-  onboardingStore?: OnboardingStore;
-  auditStore?: AuditStore;
-}
-
-/** Org-scoped `/people/*` profile, role & access management routes (5 chained routes). */
-export function createPeopleRoutes(deps: PeopleRouteDeps) {
-  const { config, peopleStore, profileStore, onboardingStore, auditStore } =
-    deps;
+/** Org-scoped People, API Keys, Sessions & Linked Accounts routes (13 chained routes). */
+export function createPeopleRoutes(deps: TransportDeps) {
+  const {
+    config,
+    peopleStore,
+    profileStore,
+    onboardingStore,
+    auditStore,
+    identity,
+    hasGithubIdentityCallback,
+    coworker,
+  } = deps;
+  const slackLinking = Boolean(coworker?.delivery?.hasSlackIdentity);
+  const githubConfig =
+    hasGithubIdentityCallback && config.githubApp && config.publicUrl
+      ? {
+          clientId: config.githubApp.clientId,
+          publicUrl: config.publicUrl,
+          encryptionKey: config.keyEncryptionKey,
+        }
+      : undefined;
+  const noIdentity = (c: O.OrgContext) =>
+    O.unavail(c, "Linked accounts are not available.", "identity_unavailable");
 
   async function readSelfPerson(actor: O.OrgEnv["Variables"]["actor"]) {
     const profile = profileStore ? await profileStore.read(actor.id) : {};
@@ -67,48 +87,45 @@ export function createPeopleRoutes(deps: PeopleRouteDeps) {
     return mapPerson({ ...actor, ...profile, onboarding });
   }
 
-  const toggleAccess =
-    (revoked: boolean) => async (c: Parameters<typeof O.problem>[0]) => {
-      const res = await setPersonAccess(
-        peopleStore,
-        auditStore,
-        c.var.actor.id,
-        c.req.param("personId") ?? "",
-        revoked,
-      );
-      return res.ok
-        ? c.json({ person: mapPerson(res.person) }, 200)
-        : O.problem(c, res.status, res.error);
-    };
+  const toggleAccess = (revoked: boolean) => async (c: O.OrgContext) => {
+    const res = await setPersonAccess(
+      peopleStore,
+      auditStore,
+      c.var.actor.id,
+      c.req.param("personId") ?? "",
+      revoked,
+    );
+    return res.ok
+      ? c.json({ person: mapPerson(res.person) }, 200)
+      : O.problem(c, res.status, res.error);
+  };
 
   return O.orgFactory
     .createApp()
     .get(
       "/people",
-      route("listPeople", {
-        querySchema: z.object({
-          search: z.string().optional(),
-          cursor: z.string().optional(),
-          limit: z.string().optional(),
-        }),
-      }),
+      route.list(
+        "listPeople",
+        "people",
+        S.personSchema,
+        S.cursorQuerySchema.extend({ search: S.so }),
+      ),
       O.adminOnly(),
       async (c) => {
         const res = await listPeoplePage(peopleStore, new URL(c.req.url));
         return res.ok
-          ? c.json(
-              {
-                people: res.page.people.map(mapPerson),
-                nextCursor: res.page.nextCursor ?? null,
-              },
-              200,
+          ? O.page(
+              c,
+              "people",
+              res.page.people.map(mapPerson),
+              res.page.nextCursor ?? null,
             )
           : O.problem(c, res.status, res.error);
       },
     )
-    .get("/people/:personId", route("getPerson"), async (c) => {
+    .get(P, route("getPerson", S.getPersonResSchema), async (c) => {
       const rawId = c.req.param("personId");
-      if (rawId === "me" || rawId === c.var.actor.id) {
+      if (rawId === "me" || rawId === c.var.actor.id)
         return c.json(
           {
             person: await readSelfPerson(c.var.actor),
@@ -116,7 +133,6 @@ export function createPeopleRoutes(deps: PeopleRouteDeps) {
           },
           200,
         );
-      }
       const denied = O.requireOrgAdmin(c);
       if (denied) return denied;
       if (!peopleStore) return O.problem(c, 503, "People are not available.");
@@ -125,74 +141,202 @@ export function createPeopleRoutes(deps: PeopleRouteDeps) {
       );
       return found
         ? c.json({ person: mapPerson(found), openbotVersion: null }, 200)
-        : O.problem(c, 404, "Person not found.", "person_not_found");
+        : O.notFound(c, "Person not found.", "person_not_found");
     })
-    .patch("/people/:personId", route("updatePerson"), async (c) => {
-      const actor = c.var.actor;
-      const rawId = c.req.param("personId");
-      const targetId = rawId === "me" ? actor.id : rawId;
-      const body = await O.readJsonObject(c);
-      if (!body || (body.name === undefined && body.role === undefined))
-        return O.problem(c, 400, "Send name or role to update.");
-      if (body.name !== undefined) {
-        if (targetId !== actor.id)
-          return O.problem(
-            c,
-            403,
-            "You can only update your own display name.",
+    .patch(
+      P,
+      route("updatePerson", S.updatePersonInputSchema, S.personResponseSchema),
+      async (c) => {
+        const actor = c.var.actor;
+        const rawId = c.req.param("personId");
+        const targetId = rawId === "me" ? actor.id : rawId;
+        const body = await O.readJsonObject(c);
+        if (!body || (body.name === undefined && body.role === undefined))
+          return O.badRequest(c, "Send name or role to update.");
+        if (body.name !== undefined) {
+          if (targetId !== actor.id)
+            return O.problem(
+              c,
+              403,
+              "You can only update your own display name.",
+            );
+          if (!profileStore)
+            return O.problem(c, 503, "Profile settings are not available.");
+          const parsed = profilePatchSchema.safeParse({ name: body.name });
+          if (!parsed.success)
+            return O.badRequest(
+              c,
+              "Enter a name between 1 and 100 characters.",
+            );
+          await profileStore.save(actor.id, parsed.data.name);
+        }
+        if (body.role !== undefined) {
+          const denied = O.requireOrgAdmin(c);
+          if (denied) return denied;
+          const v1Role =
+            body.role === "admin" || body.role === "owner"
+              ? "admin"
+              : body.role === "member" || body.role === "user"
+                ? "user"
+                : null;
+          if (!v1Role)
+            return O.badRequest(c, "A role of admin or user is required.");
+          const res = await changePersonRole(
+            peopleStore,
+            auditStore,
+            actor.id,
+            targetId,
+            v1Role,
           );
-        if (!profileStore)
-          return O.problem(c, 503, "Profile settings are not available.");
-        const parsed = profilePatchSchema.safeParse({ name: body.name });
-        if (!parsed.success)
-          return O.problem(
-            c,
-            400,
-            "Enter a name between 1 and 100 characters.",
-          );
-        await profileStore.save(actor.id, parsed.data.name);
-      }
-      if (body.role !== undefined) {
-        const denied = O.requireOrgAdmin(c);
-        if (denied) return denied;
-        const v1Role =
-          body.role === "admin" || body.role === "owner"
-            ? "admin"
-            : body.role === "member" || body.role === "user"
-              ? "user"
-              : null;
-        if (!v1Role)
-          return O.problem(c, 400, "A role of admin or user is required.");
-        const res = await changePersonRole(
-          peopleStore,
-          auditStore,
-          actor.id,
-          targetId,
-          v1Role,
-        );
-        if (!res.ok) return O.problem(c, res.status, res.error);
-        if (body.name === undefined)
-          return c.json({ person: mapPerson(res.person) }, 200);
-      }
-      if (targetId === actor.id)
-        return c.json({ person: await readSelfPerson(actor) }, 200);
-      if (!peopleStore) return O.problem(c, 503, "People are not available.");
-      const found = await peopleStore.find(targetId);
-      return found
-        ? c.json({ person: mapPerson(found) }, 200)
-        : O.problem(c, 404, "Person not found.", "person_not_found");
-    })
+          if (!res.ok) return O.problem(c, res.status, res.error);
+          if (body.name === undefined)
+            return c.json({ person: mapPerson(res.person) }, 200);
+        }
+        if (targetId === actor.id)
+          return c.json({ person: await readSelfPerson(actor) }, 200);
+        if (!peopleStore) return O.problem(c, 503, "People are not available.");
+        const found = await peopleStore.find(targetId);
+        return found
+          ? c.json({ person: mapPerson(found) }, 200)
+          : O.notFound(c, "Person not found.", "person_not_found");
+      },
+    )
     .post(
-      "/people/:personId/revoke-access",
-      route("revokePersonAccess"),
+      `${P}/revoke-access`,
+      route("revokePersonAccess", S.personResponseSchema),
       O.adminOnly(),
       toggleAccess(true),
     )
     .post(
-      "/people/:personId/restore-access",
-      route("restorePersonAccess"),
+      `${P}/restore-access`,
+      route("restorePersonAccess", S.personResponseSchema),
       O.adminOnly(),
       toggleAccess(false),
+    )
+    .get(`${P}/api-keys`, rKey("listApiKeys"), O.selfOnlyMw, (c) =>
+      O.page(c, "apiKeys", []),
+    )
+    .post(`${P}/api-keys`, rKey("createApiKey", 201), O.selfOnlyMw, (c) =>
+      O.notAvailable(
+        c,
+        "Personal API keys are not enabled on this deployment.",
+        "api_keys_unavailable",
+      ),
+    )
+    .delete(
+      `${P}/api-keys/:apiKeyId`,
+      rKey("deleteApiKey", 204),
+      O.selfOnlyMw,
+      (c) => O.notFound(c, "API key not found.", "api_key_not_found"),
+    )
+    .get(`${P}/sessions`, rSes("listSessions"), O.selfOnlyMw, (c) =>
+      O.page(c, "sessions", []),
+    )
+    .delete(
+      `${P}/sessions/:sessionId`,
+      rSes("deleteSession", 204),
+      O.selfOnlyMw,
+      (c) => O.notFound(c, "Session not found.", "session_not_found"),
+    )
+    .get(
+      `${P}/linked-accounts`,
+      rLnk("listLinkedAccounts"),
+      O.selfOnlyMw,
+      async (c) => {
+        if (!identity) return noIdentity(c);
+        c.header("cache-control", "no-store");
+        const links = await identity.identitiesFor(c.var.actor.id);
+        return O.page(
+          c,
+          "linkedAccounts",
+          links.map((l) => ({
+            id: l.id,
+            provider: l.provider,
+            title: PROVIDERS[l.provider].title,
+            handle: l.handle,
+            status: l.status,
+            createdAt: l.createdAt.toISOString(),
+          })),
+        );
+      },
+    )
+    .post(
+      `${P}/linked-accounts/link`,
+      rLnk("linkAccount"),
+      O.selfOnlyMw,
+      async (c) => {
+        if (!identity) return noIdentity(c);
+        const body = await O.readJsonObject(c);
+        c.header("cache-control", "no-store");
+        if (body?.provider === "slack") {
+          if (!slackLinking)
+            return O.notFound(
+              c,
+              "That account type cannot be linked here.",
+              "identity_provider_unavailable",
+            );
+          const { code, expiresAt } = await identity.issueChallenge(
+            c.var.actor.id,
+            "slack",
+          );
+          return c.json(
+            {
+              provider: "slack" as const,
+              code,
+              expiresAt: expiresAt.toISOString(),
+              instruction: PROVIDERS.slack.instruction?.(code) ?? "",
+            },
+            200,
+          );
+        }
+        if (body?.provider === "github") {
+          if (!githubConfig)
+            return O.notFound(
+              c,
+              "That account type cannot be linked here.",
+              "identity_provider_unavailable",
+            );
+          const authorizationUrl = githubAuthorizationUrl({
+            clientId: githubConfig.clientId,
+            redirectUri: githubRedirectUri(githubConfig.publicUrl),
+            state: await sealGithubState(
+              c.var.actor.id,
+              githubConfig.encryptionKey,
+            ),
+          });
+          return c.json({ provider: "github" as const, authorizationUrl }, 200);
+        }
+        return O.badRequest(
+          c,
+          "Choose a supported provider (slack or github).",
+          "identity_invalid_request",
+        );
+      },
+    )
+    .delete(
+      `${P}/linked-accounts/:linkedAccountId`,
+      rLnk("deleteLinkedAccount", 204),
+      O.selfOnlyMw,
+      async (c) => {
+        if (!identity) return noIdentity(c);
+        const id = c.req.param("linkedAccountId");
+        const removed = await identity.unlink(c.var.actor.id, id);
+        if (!removed)
+          return O.notFound(
+            c,
+            "Linked account not found.",
+            "identity_link_not_found",
+          );
+        if (auditStore)
+          await recordAuditEvent(auditStore, {
+            eventType: "identity.unlinked",
+            targetType: "identity_link",
+            targetId: id,
+            actorUserId: c.var.actor.id,
+            payload: { actor: c.var.actor.id, provider: removed.provider },
+          });
+        return c.body(null, 204);
+      },
     );
 }
 

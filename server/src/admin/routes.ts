@@ -46,10 +46,10 @@ const networkInput = z.strictObject({
     .optional(),
 });
 
-function reply<T>(context: Context, outcome: ServiceOutcome<T>) {
+function reply<T>(c: Context, outcome: ServiceOutcome<T>) {
   return outcome.ok
-    ? context.json(outcome.data)
-    : context.json({ error: outcome.detail }, outcome.status);
+    ? c.json(outcome.data)
+    : c.json({ error: outcome.detail }, outcome.status);
 }
 
 export function createEnterpriseAdminRoutes(
@@ -57,114 +57,92 @@ export function createEnterpriseAdminRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("*", requireUser);
-
-  routes.get("/me", async (context) =>
-    context.json(await readCallerCapabilities(context.var.actor.id)),
+  routes.get("/me", async (c) =>
+    c.json(await readCallerCapabilities(c.var.actor.id)),
+  );
+  routes.use("*", async (c, next) =>
+    new URL(c.req.url).pathname.endsWith("/me")
+      ? next()
+      : (requireAdmin(c) ?? next()),
   );
 
-  routes.use("*", async (context, next) => {
-    if (new URL(context.req.url).pathname.endsWith("/me")) return next();
-    const denied = requireAdmin(context);
-    return denied ?? next();
-  });
+  routes.get("/", async (c) => reply(c, await readEnterpriseOverview()));
 
-  routes.get("/", async (context) =>
-    reply(context, await readEnterpriseOverview()),
-  );
-
-  routes.put("/capabilities", async (context) => {
+  routes.put("/capabilities", async (c) => {
     const parsed = capabilityInput.safeParse(
-      await context.req.json().catch(() => null),
+      await c.req.json().catch(() => null),
     );
     if (!parsed.success) {
-      return context.json(
+      return c.json(
         { error: "Name a capability, a scope and true, false or null." },
         400,
       );
     }
-    const res = await batchSetCapabilities(context.var.actor, [parsed.data]);
-    if (!res.ok) return context.json({ error: res.detail }, res.status);
-    return context.json({ saved: res.data.saved[0] });
+    const res = await batchSetCapabilities(c.var.actor, [parsed.data]);
+    return res.ok
+      ? c.json({ saved: res.data.saved[0] })
+      : c.json({ error: res.detail }, res.status);
   });
 
-  routes.put("/settings/:key", async (context) => {
-    const raw = (await context.req.json().catch(() => null)) as {
+  routes.put("/settings/:key", async (c) => {
+    const raw = (await c.req.json().catch(() => null)) as {
       value?: unknown;
     } | null;
     return reply(
-      context,
+      c,
       await updateEnterpriseSetting(
-        context.var.actor,
-        context.req.param("key"),
+        c.var.actor,
+        c.req.param("key"),
         raw?.value,
       ),
     );
   });
 
-  routes.put("/network", async (context) => {
-    const parsed = networkInput.safeParse(
-      await context.req.json().catch(() => null),
-    );
+  routes.put("/network", async (c) => {
+    const parsed = networkInput.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
-      return context.json(
+      const issue = parsed.error.issues[0];
+      return c.json(
         {
           error:
-            parsed.error.issues[0]?.path[0] === "authoring"
+            issue?.path[0] === "authoring"
               ? 'authoring must be { source: "english", text } with text of at most 2000 characters.'
-              : (parsed.error.issues[0]?.message ?? "Invalid policy."),
+              : (issue?.message ?? "Invalid policy."),
         },
         400,
       );
     }
     return reply(
-      context,
-      await saveEnterpriseNetworkPolicy(context.var.actor, parsed.data),
+      c,
+      await saveEnterpriseNetworkPolicy(c.var.actor, parsed.data),
     );
   });
 
-  routes.delete("/network/:scopeKind", async (context) => {
-    const scopeKind = context.req.param("scopeKind");
-    if (scopeKind !== "organization" && scopeKind !== "group") {
-      return context.json({ error: "organization or group." }, 400);
-    }
-    const scopeId =
-      scopeKind === "group" ? (context.req.query("group") ?? "") : "";
+  routes.delete("/network/:scopeKind", async (c) => {
+    const kind = c.req.param("scopeKind");
+    if (kind !== "organization" && kind !== "group")
+      return c.json({ error: "organization or group." }, 400);
+    const scopeId = kind === "group" ? (c.req.query("group") ?? "") : "";
     return reply(
-      context,
-      await deleteEnterpriseNetworkPolicy(
-        context.var.actor,
-        scopeKind,
-        scopeId,
-      ),
+      c,
+      await deleteEnterpriseNetworkPolicy(c.var.actor, kind, scopeId),
     );
   });
 
-  routes.get("/models/usage", async (context) =>
+  routes.get("/models/usage", async (c) =>
+    reply(c, await readEnterpriseModelUsage(c.req.query("days") ?? null)),
+  );
+  routes.get("/actions", async (c) =>
+    reply(c, await readEnterpriseComputerActions(c.req.query("limit") ?? null)),
+  );
+  routes.post("/people/:userId/terminate-computers", async (c) =>
     reply(
-      context,
-      await readEnterpriseModelUsage(context.req.query("days") ?? null),
+      c,
+      await stopEnterpriseMemberComputers(c.var.actor, c.req.param("userId")),
     ),
   );
-
-  routes.get("/actions", async (context) =>
-    reply(
-      context,
-      await readEnterpriseComputerActions(context.req.query("limit") ?? null),
-    ),
-  );
-
-  routes.post("/people/:userId/terminate-computers", async (context) =>
-    reply(
-      context,
-      await stopEnterpriseMemberComputers(
-        context.var.actor,
-        context.req.param("userId"),
-      ),
-    ),
-  );
-
-  routes.post("/computers/terminate-inactive", async (context) =>
-    reply(context, await stopEnterpriseInactiveComputers()),
+  routes.post("/computers/terminate-inactive", async (c) =>
+    reply(c, await stopEnterpriseInactiveComputers()),
   );
 
   return routes;
@@ -175,15 +153,12 @@ export function createProactiveAdminRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   routes.use("*", requireUser);
-
-  routes.get("/", async (context) => {
-    const denied = requireAdmin(context);
-    if (denied) return denied;
-    return reply(
-      context,
-      await readEnterpriseProactiveUsage(context.req.query("days") ?? null),
+  routes.get("/", async (c) => {
+    const denied = requireAdmin(c);
+    return (
+      denied ??
+      reply(c, await readEnterpriseProactiveUsage(c.req.query("days") ?? null))
     );
   });
-
   return routes;
 }

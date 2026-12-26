@@ -1,6 +1,15 @@
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route = O.tagOp("Credentials");
+
+type CredKind =
+  | "model"
+  | "agent"
+  | "connector"
+  | "mcp"
+  | "mcp_oauth_client"
+  | "mcp_user_token";
 
 type CredRow = {
   id: string;
@@ -13,21 +22,13 @@ type CredRow = {
 };
 const mapCred = (r: CredRow) => ({
   id: r.id,
-  kind: r.kind,
+  kind: r.kind as CredKind,
   provider: r.provider,
   keyId: r.keyId,
   metadata: r.metadata ?? {},
   createdAt: O.toIsoString(r.createdAt) ?? O.EPOCH_ISO,
   revokedAt: O.toIsoString(r.revokedAt),
 });
-
-type CredKind =
-  | "model"
-  | "agent"
-  | "connector"
-  | "mcp"
-  | "mcp_oauth_client"
-  | "mcp_user_token";
 
 type CredCreateInput = {
   kind: CredKind;
@@ -65,24 +66,28 @@ export function createCredentialsRoutes(deps: CredentialsRouteDeps) {
   const { credentialService: svc } = deps;
   const models = deps.coworker?.models;
   const vaultAdmin = O.adminOnly("Only an admin can manage the vault.");
-  const noVault = (c: Parameters<typeof O.problem>[0]) =>
+  const noVault = (c: O.OrgContext) =>
     O.problem(c, 503, "Credential storage is not configured.");
 
   return O.orgFactory
     .createApp()
-    .get("/credentials", route("listCredentials"), vaultAdmin, async (c) => {
-      if (!svc) return noVault(c);
-      return c.json(
-        {
-          credentials: (await svc.list()).map(mapCred),
-          nextCursor: null,
-        },
-        200,
-      );
-    })
+    .get(
+      "/credentials",
+      route.list("listCredentials", "credentials", S.credentialSchema),
+      vaultAdmin,
+      async (c) => {
+        if (!svc) return noVault(c);
+        return O.page(c, "credentials", (await svc.list()).map(mapCred));
+      },
+    )
     .post(
       "/credentials",
-      route("createCredential", 201),
+      route(
+        "createCredential",
+        201,
+        S.createCredentialInputSchema,
+        S.credentialSchema,
+      ),
       vaultAdmin,
       async (c) => {
         if (!svc) return noVault(c);
@@ -95,7 +100,7 @@ export function createCredentialsRoutes(deps: CredentialsRouteDeps) {
             modelKey: svc.modelKey,
           },
         );
-        if (!input) return O.problem(c, 400, "Credential input is invalid.");
+        if (!input) return O.badRequest(c, "Credential input is invalid.");
         const created = await svc.create(input);
         if (input.kind === "model") void models?.refresh();
         return c.json(mapCred(created), 201);
@@ -103,7 +108,7 @@ export function createCredentialsRoutes(deps: CredentialsRouteDeps) {
     )
     .post(
       "/credentials/:credentialId/revoke",
-      route("revokeCredential"),
+      route("revokeCredential", S.credentialSchema),
       vaultAdmin,
       async (c) => {
         if (!svc) return noVault(c);
@@ -136,26 +141,32 @@ export function createCredentialsRoutes(deps: CredentialsRouteDeps) {
         }
       },
     )
-    .get("/model-key", route("getModelKey"), vaultAdmin, async (c) => {
-      if (!svc) return noVault(c);
-      if (!svc.modelKey) {
-        return O.notAvailable(
-          c,
-          "This Supabots' Bots do not read a model key from the vault.",
-          "model_key_not_configured",
-          404,
+    .get(
+      "/model-key",
+      route("getModelKey", S.modelKeyResSchema),
+      vaultAdmin,
+      async (c) => {
+        if (!svc) return noVault(c);
+        if (!svc.modelKey)
+          return O.notAvailable(
+            c,
+            "This Supabots' Bots do not read a model key from the vault.",
+            "model_key_not_configured",
+            404,
+          );
+        const { provider: rawProvider, keyId } = svc.modelKey;
+        const provider: "openai" | "anthropic" =
+          rawProvider === "anthropic" ? "anthropic" : "openai";
+        const set = (await svc.list()).some(
+          (r) =>
+            r.kind === "model" &&
+            r.keyId === keyId &&
+            r.provider === rawProvider &&
+            !r.revokedAt,
         );
-      }
-      const { provider, keyId } = svc.modelKey;
-      const set = (await svc.list()).some(
-        (r) =>
-          r.kind === "model" &&
-          r.keyId === keyId &&
-          r.provider === provider &&
-          !r.revokedAt,
-      );
-      return c.json({ provider, keyId, set }, 200);
-    });
+        return c.json({ provider, keyId, set }, 200);
+      },
+    );
 }
 
 export type CredentialsRoutes = ReturnType<typeof createCredentialsRoutes>;

@@ -4,6 +4,8 @@
     "baseUrl": ".",
     "paths": {
       "@/lib/api/generated/*": ["./src/lib/api/compat/*"],
+      "@server-routes/*": ["../server/src/transport/routes/*"],
+      "@server-schemas": ["../server/src/transport/schemas/index.ts"],
       "@/*": ["./src/*"],
       "supabots-avatars": ["../packages/avatars/src/index.ts"]
     },

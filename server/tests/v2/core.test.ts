@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { hc } from "hono/client";
-import { createApp } from "../../src/app";
 import type { BotLifecycleServices } from "../../src/agents/lifecycle-routes";
 import type { AgentProfileStore } from "../../src/agents/profile-store";
+import { createApp } from "../../src/app";
 import type { AttachmentService } from "../../src/channels/attachment-service";
 import type { GroupConversations } from "../../src/channels/group";
 import type { ChannelStore } from "../../src/channels/routes";
@@ -1127,7 +1127,10 @@ describe("API v2 Core — Models, Connections & Linked Account Providers", () =>
 describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
   function createDirectV2(
     overrides: Partial<TransportDeps> = {},
-    opts: { role?: "admin" | "user"; env?: Record<string, string | undefined> } = {},
+    opts: {
+      role?: "admin" | "user";
+      env?: Record<string, string | undefined>;
+    } = {},
   ) {
     const role = opts.role ?? "admin";
     const app = new Hono();
@@ -1204,7 +1207,11 @@ describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
         notifyFor: async () => ({}),
       },
       activity: {
-        stopHandoff: async (owner: string, botId: string, handoffId: string) => {
+        stopHandoff: async (
+          owner: string,
+          botId: string,
+          handoffId: string,
+        ) => {
           stoppedCalls.push([owner, botId, handoffId]);
           return { key: handoffId, toBotId: "bot-2" };
         },
@@ -1553,8 +1560,8 @@ describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
       accountRefFor: async (id: string, userId: string) => ({
         ref:
           servers[id]?.accountMode === "shared"
-            ? ({ holder: "deployment" as const })
-            : ({ holder: "person" as const, userId }),
+            ? { holder: "deployment" as const }
+            : { holder: "person" as const, userId },
         title: String(servers[id]?.title ?? id),
       }),
       brokeredConnection: async () => null,
@@ -1700,10 +1707,7 @@ describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
           id: "composio-github",
           title: "GitHub",
           url: "composio://github",
-          tools: [
-            { name: "Github.ListRepos" },
-            { name: "Github.AdminAction" },
-          ],
+          tools: [{ name: "Github.ListRepos" }, { name: "Github.AdminAction" }],
         },
       ],
       siblingApps: async () => ({
@@ -1834,7 +1838,9 @@ describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
     const inProcessFetch = Object.assign(
       (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
         Promise.resolve(
-          app.fetch(input instanceof Request ? input : new Request(input, init)),
+          app.fetch(
+            input instanceof Request ? input : new Request(input, init),
+          ),
         ),
       { preconnect: fetch.preconnect },
     );
@@ -1860,7 +1866,7 @@ describe("API v2 Core — Direct Transport Regressions (#1–#13)", () => {
         : undefined;
     expect(firstBot?.name).toBe("Ada");
 
-    const catRes = await modelsClient["model-catalogue"].$get();
+    const catRes = await modelsClient["model-catalogue"].$get({ query: {} });
     expect(catRes.status).toBe(200);
     const cat = await catRes.json();
     expect("choosable" in cat && cat.choosable).toBe(false);

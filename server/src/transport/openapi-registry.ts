@@ -7,6 +7,10 @@ import { collectV2OpenApiMounts } from "./v2-router";
 function createOpenApiIntrospectionConfig() {
   return loadConfig({
     NODE_ENV: "development",
+    SUPABOTS_SINGLE_USER: "true",
+    DATABASE_URL: "postgres://introspect:introspect@127.0.0.1:5432/introspect",
+    KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
+    SESSION_SECRET: "openapi-introspection-session-secret-placeholder-32b",
     AGENT_RUNTIME_URL: "http://127.0.0.1:4111",
   });
 }

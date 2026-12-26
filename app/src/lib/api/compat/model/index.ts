@@ -3,6 +3,8 @@ export type {
   AiConnectionInput,
   AiConnectionLogin,
   AssignableRole,
+  ConversationMember,
+  ConversationMessage,
   OrganizationInvitationResponse,
   UpdateRoutineRequest,
 } from "../../models";

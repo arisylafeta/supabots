@@ -31,7 +31,6 @@ export function contentDispositionFilename(name: string): string {
 }
 
 const CACHE = "private, no-cache";
-const LEGACY_GROUP = "legacy";
 const utf8 = new TextEncoder();
 
 export interface UploadedAttachment {
@@ -48,14 +47,8 @@ export type AttachmentServiceResult<T> =
       readonly detail: string;
     };
 export type AttachmentReadResult =
-  | {
-      readonly kind: "not_modified";
-      readonly headers: Record<string, string>;
-    }
-  | {
-      readonly kind: "head";
-      readonly headers: Record<string, string>;
-    }
+  | { readonly kind: "not_modified"; readonly headers: Record<string, string> }
+  | { readonly kind: "head"; readonly headers: Record<string, string> }
   | {
       readonly kind: "body";
       readonly bytes: Uint8Array<ArrayBuffer>;
@@ -102,7 +95,7 @@ function uploadGroupOf(formData: FormData): string {
     v.length <= 128 &&
     !v.includes("\u0000")
     ? v
-    : LEGACY_GROUP;
+    : "legacy";
 }
 
 function withinFilenameLimit(name: string): string {
@@ -118,33 +111,30 @@ function withinFilenameLimit(name: string): string {
   return kept;
 }
 
-function ifNoneMatchHolds(header: string | undefined, etag: string): boolean {
-  return Boolean(
+const ifNoneMatchHolds = (header: string | undefined, etag: string) =>
+  Boolean(
     header
       ?.split(",")
       .map((c) => c.trim())
       .some((c) => c === "*" || c.replace(/^W\//, "") === etag),
   );
-}
 
-function attachmentHeaders(
+const attachmentHeaders = (
   row: { name: string; mimeType: string },
   etag: string,
-) {
-  return {
-    "Content-Type": row.mimeType,
-    "X-Content-Type-Options": "nosniff",
-    "Content-Disposition":
-      classifyAttachment(row.mimeType) === "image"
-        ? "inline"
-        : `attachment; ${contentDispositionFilename(row.name)}`,
-    "Cache-Control": CACHE,
-    ETag: etag,
-  };
-}
+) => ({
+  "Content-Type": row.mimeType,
+  "X-Content-Type-Options": "nosniff",
+  "Content-Disposition":
+    classifyAttachment(row.mimeType) === "image"
+      ? "inline"
+      : `attachment; ${contentDispositionFilename(row.name)}`,
+  "Cache-Control": CACHE,
+  ETag: etag,
+});
 
-function isChannelMember(db: Database, actorId: string) {
-  return exists(
+const isChannelMember = (db: Database, actorId: string) =>
+  exists(
     db
       .select({ member: sql`1` })
       .from(channelMemberships)
@@ -157,18 +147,9 @@ function isChannelMember(db: Database, actorId: string) {
         ),
       ),
   );
-}
-
-function visibleToActor(db: Database, actorId: string, id: string) {
-  return and(
-    eq(attachments.id, id),
-    isChannelMember(db, actorId),
-    or(isNotNull(attachments.attachedAt), eq(attachments.uploadedBy, actorId)),
-  );
-}
 
 function firstAttempt(rows: Iterable<Record<string, unknown>>) {
-  for (const r of rows) {
+  for (const r of rows)
     return {
       id: typeof r.id === "string" ? r.id : null,
       name: typeof r.name === "string" ? r.name : null,
@@ -178,7 +159,6 @@ function firstAttempt(rows: Iterable<Record<string, unknown>>) {
       held: typeof r.held === "number" ? r.held : 0,
       isMember: Boolean(r.isMember),
     };
-  }
   return null;
 }
 
@@ -204,47 +184,40 @@ export function createAttachmentService(database: Database): AttachmentService {
         return fail(503, "Couldn't upload that file. Try again.");
       if (membership.length === 0)
         return fail(403, "You're not in this conversation.");
-      if (!formData) {
+      if (!formData)
         return fail(
           400,
           'Send the file as multipart form data under a "file" field.',
         );
-      }
       const file = formData.get("file");
-      if (!(file instanceof File)) {
+      if (!(file instanceof File))
         return fail(400, 'Attach a file under the "file" field.');
-      }
       const bytes = new Uint8Array(await file.arrayBuffer());
       const mimeType = sniffMimeType(bytes, file.type);
       const kind = classifyAttachment(mimeType);
       const name = withinFilenameLimit(file.name);
-      if (kind === "unsupported-image") {
+      if (kind === "unsupported-image")
         return fail(
           415,
           mimeType === "image/svg+xml"
             ? `'${name}' can't be attached. SVG files aren't accepted.`
             : `'${name}' can't be attached. Supabots can't read ${mimeType} images.`,
         );
-      }
-      if (kind === "unsupported") {
-        const suffix = namesNoFormat(mimeType) ? "" : ` (${mimeType})`;
+      if (kind === "unsupported")
         return fail(
           415,
-          `'${name}' isn't a file type Supabots can read${suffix}.`,
+          `'${name}' isn't a file type Supabots can read${namesNoFormat(mimeType) ? "" : ` (${mimeType})`}.`,
         );
-      }
-      if (kind === "image" && bytes.byteLength > MAX_IMAGE_BYTES) {
+      if (kind === "image" && bytes.byteLength > MAX_IMAGE_BYTES)
         return fail(
           413,
           `'${name}' is larger than the ${mb(MAX_IMAGE_BYTES)} limit for images.`,
         );
-      }
-      if (kind === "text" && bytes.byteLength > MAX_FILE_BYTES) {
+      if (kind === "text" && bytes.byteLength > MAX_FILE_BYTES)
         return fail(
           413,
           `'${name}' is larger than the ${mb(MAX_FILE_BYTES)} limit for files.`,
         );
-      }
 
       const uploadGroup = uploadGroupOf(formData);
       const outcome = await database
@@ -281,7 +254,7 @@ export function createAttachmentService(database: Database): AttachmentService {
           `);
           const a = firstAttempt(rawRows);
           if (!a) return { unavailable: true as const };
-          if (a.id !== null) {
+          if (a.id !== null)
             return {
               inserted: {
                 id: a.id,
@@ -290,11 +263,10 @@ export function createAttachmentService(database: Database): AttachmentService {
                 sizeBytes: a.sizeBytes ?? bytes.byteLength,
               } satisfies UploadedAttachment,
             };
-          }
           if (!a.isMember) return { forbidden: true as const };
-          if (a.waiting >= MAX_ATTACHMENTS_PER_MESSAGE)
-            return { staged: a.waiting };
-          return { held: a.held };
+          return a.waiting >= MAX_ATTACHMENTS_PER_MESSAGE
+            ? { staged: a.waiting }
+            : { held: a.held };
         })
         .catch(() => ({ unavailable: true as const }));
 
@@ -302,38 +274,44 @@ export function createAttachmentService(database: Database): AttachmentService {
         return fail(503, "Couldn't upload that file. Try again.");
       if ("forbidden" in outcome)
         return fail(403, "You're not in this conversation.");
-      if ("staged" in outcome) {
+      if ("staged" in outcome)
         return fail(
           409,
           `You can attach ${MAX_ATTACHMENTS_PER_MESSAGE} files to a message, and ${outcome.staged} are already waiting to send.`,
         );
-      }
-      if ("held" in outcome) {
+      if ("held" in outcome)
         return fail(
           409,
           `You have ${outcome.held} files waiting to send across your conversations, which is the limit. Send or remove some first. Files in a conversation you can't open anymore have to be cleared by an admin.`,
         );
-      }
       return { ok: true, data: outcome.inserted };
     },
 
     async read(actorId, id, options): Promise<AttachmentReadResult> {
       if (!isUuidShaped(id)) return NOT_FOUND;
       const etag = `"${id}"`;
-      const where = visibleToActor(database, actorId, id);
+      const where = and(
+        eq(attachments.id, id),
+        isChannelMember(database, actorId),
+        or(
+          isNotNull(attachments.attachedAt),
+          eq(attachments.uploadedBy, actorId),
+        ),
+      );
       if (ifNoneMatchHolds(options.ifNoneMatch, etag)) {
         const rows = await database
           .select({ id: attachments.id })
           .from(attachments)
           .where(where)
           .catch(() => null);
-        if (!rows) return OPEN_FAIL;
-        return rows[0]
-          ? {
-              kind: "not_modified",
-              headers: { ETag: etag, "Cache-Control": CACHE },
-            }
-          : NOT_FOUND;
+        return !rows
+          ? OPEN_FAIL
+          : rows[0]
+            ? {
+                kind: "not_modified",
+                headers: { ETag: etag, "Cache-Control": CACHE },
+              }
+            : NOT_FOUND;
       }
       if (options.method === "HEAD") {
         const rows = await database
@@ -346,13 +324,12 @@ export function createAttachmentService(database: Database): AttachmentService {
           .where(where)
           .catch(() => null);
         if (!rows) return OPEN_FAIL;
-        const meta = rows[0];
-        return meta
+        return rows[0]
           ? {
               kind: "head",
               headers: {
-                ...attachmentHeaders(meta, etag),
-                "Content-Length": String(meta.sizeBytes),
+                ...attachmentHeaders(rows[0], etag),
+                "Content-Length": String(rows[0].sizeBytes),
               },
             }
           : NOT_FOUND;
@@ -367,18 +344,18 @@ export function createAttachmentService(database: Database): AttachmentService {
         .where(where)
         .catch(() => null);
       if (!rows) return OPEN_FAIL;
-      const row = rows[0];
-      return row
+      return rows[0]
         ? {
             kind: "body",
-            bytes: new Uint8Array(row.bytes),
-            headers: attachmentHeaders(row, etag),
+            bytes: new Uint8Array(rows[0].bytes),
+            headers: attachmentHeaders(rows[0], etag),
           }
         : NOT_FOUND;
     },
 
     async remove(actorId, id) {
       if (!isUuidShaped(id)) return fail(404, "No such attachment.");
+      const member = isChannelMember(database, actorId);
       const removed = await database
         .delete(attachments)
         .where(
@@ -386,7 +363,7 @@ export function createAttachmentService(database: Database): AttachmentService {
             eq(attachments.id, id),
             eq(attachments.uploadedBy, actorId),
             isNull(attachments.attachedAt),
-            isChannelMember(database, actorId),
+            member,
           ),
         )
         .returning({ id: attachments.id })
@@ -394,25 +371,16 @@ export function createAttachmentService(database: Database): AttachmentService {
       if (!removed)
         return fail(503, "Couldn't remove that attachment. Try again.");
       if (removed.length > 0) return { ok: true, data: { deleted: true } };
-
       const rows = await database
         .select({ id: attachments.id })
         .from(attachments)
-        .innerJoin(
-          channels,
+        .where(
           and(
-            eq(channels.id, attachments.channelId),
-            isNull(channels.deletedAt),
+            eq(attachments.id, id),
+            eq(attachments.uploadedBy, actorId),
+            member,
           ),
         )
-        .innerJoin(
-          channelMemberships,
-          and(
-            eq(channelMemberships.channelId, attachments.channelId),
-            eq(channelMemberships.userId, actorId),
-          ),
-        )
-        .where(and(eq(attachments.id, id), eq(attachments.uploadedBy, actorId)))
         .catch(() => null);
       if (!rows)
         return fail(503, "Couldn't remove that attachment. Try again.");

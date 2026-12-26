@@ -1,6 +1,9 @@
 import { DEFAULT_ATTACHMENT_LIMITS } from "@openbot/shared/attachments";
+import type { z } from "zod";
 import { orgFactory, tagOp } from "../org";
+import * as S from "../schemas";
 
+type DeploymentDto = z.infer<typeof S.deploymentSchema>;
 const route = tagOp("Organization settings");
 
 export interface DeploymentRouteDeps {
@@ -23,23 +26,22 @@ export interface DeploymentRouteDeps {
 
 /** Public `/deployment` route (1 chained route), queried before sign-in. */
 export function createDeploymentRoutes(deps: DeploymentRouteDeps) {
-  return orgFactory.createApp().get(
-    "/deployment",
-    route("getDeployment", {
-      requiresAuth: false,
-    }),
-    async (c) => {
-      const { config, identityProviders } = deps;
-      const hasComputer = Boolean(deps.computerGateway);
-      const authProviders = (["google", "microsoft", "okta"] as const).filter(
-        (p) => Boolean(config.auth?.[p]),
-      );
-      const isolatedBots =
-        hasComputer &&
-        (config.computer?.provider === "docker" ||
-          config.computer?.provider === "sandbox");
-      return c.json(
-        {
+  return orgFactory
+    .createApp()
+    .get(
+      "/deployment",
+      route("getDeployment", { requiresAuth: false, res: S.deploymentSchema }),
+      async (c) => {
+        const { config, identityProviders } = deps;
+        const hasComputer = Boolean(deps.computerGateway);
+        const authProviders = (["google", "microsoft", "okta"] as const).filter(
+          (p) => Boolean(config.auth?.[p]),
+        );
+        const isolatedBots =
+          hasComputer &&
+          (config.computer?.provider === "docker" ||
+            config.computer?.provider === "sandbox");
+        const payload: DeploymentDto = {
           edition: config.edition,
           localEvaluation: config.singleUser,
           generativeUi: config.generativeUi,
@@ -54,13 +56,12 @@ export function createDeploymentRoutes(deps: DeploymentRouteDeps) {
           builtInBots: Boolean(deps.agentProfileStore),
           isolatedBots,
           botComputers: hasComputer,
-          attachmentLimits: DEFAULT_ATTACHMENT_LIMITS,
-          api: ["v2"] as const,
-        },
-        200,
-      );
-    },
-  );
+          attachmentLimits: { ...DEFAULT_ATTACHMENT_LIMITS },
+          api: ["v2"],
+        };
+        return c.json(payload, 200);
+      },
+    );
 }
 
 export type DeploymentRoutes = ReturnType<typeof createDeploymentRoutes>;

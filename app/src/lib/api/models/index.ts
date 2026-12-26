@@ -27,9 +27,7 @@ export type {
   WhatIfResult,
 } from "@openbot/shared/what-if";
 export type { Page, Wrap } from "./base";
+export type * from "./inferred";
 export type * from "./types-1";
 export type * from "./types-2";
 export type * from "./types-3";
-export type * from "./types-4";
-export type * from "./types-5";
-export type * from "./types-6";

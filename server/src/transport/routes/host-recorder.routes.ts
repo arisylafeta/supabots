@@ -1,32 +1,15 @@
 import { z } from "zod";
-import type { AgentProfileStore } from "../../agents/profile-store";
-import type { AuditStore } from "../../audit/sink";
-import {
-  type BrowserRouteDeps,
-  browserConnectionRevoked,
-} from "../../browser/routes";
-import type { HostAccessBroker } from "../../host-access/broker";
+import { browserConnectionRevoked } from "../../browser/routes";
 import { createHostAccessOps } from "../../host-access/routes";
 import { createRecorderOps } from "../../recorder/routes";
-import type { RecorderExtensionDeps } from "../../recorder/wiring";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
 
 const r1 = O.tagOp("Host access");
 const r2 = O.tagOp("Recorder");
 
-export interface HostRecorderRouteDeps {
-  hostAccessBroker?: HostAccessBroker;
-  desktopHostToken?: string;
-  agentProfileStore?: AgentProfileStore;
-  auditStore?: AuditStore;
-  coworker?: {
-    recorder?: RecorderExtensionDeps;
-    browser?: Omit<BrowserRouteDeps, "requireUser" | "auditStore">;
-  };
-}
-
 /** Org-scoped Host Access & Session Recorder routes (8 chained routes). */
-export function createHostRecorderRoutes(deps: HostRecorderRouteDeps) {
+export function createHostRecorderRoutes(deps: TransportDeps) {
   const {
     hostAccessBroker: broker,
     desktopHostToken,

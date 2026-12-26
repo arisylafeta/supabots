@@ -1,166 +1,66 @@
-import type {
-  ActionKind,
-  AppAccountKind,
-  ScopeKind4,
-  SkipReason,
-} from "./base";
+import type { EgressRule } from "@openbot/shared/egress";
+import type * as B from "./base";
+import type * as I from "./inferred";
+import type { Authoring, RuleCheck } from "./types-1";
 
-export interface CapabilityChangeToCheck {
-  scopeKind: ScopeKind4;
-  scopeId?: string;
-  capability: string;
-  allowed: boolean | null;
-}
-export type CapabilityId =
-  | "useBots"
-  | "cloudBrowser"
-  | "cloudNetwork"
-  | "cloudComputer"
-  | "localComputer"
-  | "customRules"
-  | "passwordManager"
-  | "slackTeams"
-  | "teamBots"
-  | "ownerApps"
-  | "isolatedComputers"
-  | "proactive";
-export interface CatalogueAppEntry {
-  id: string;
-  source: "catalogue";
-  title: string;
-  summary: string;
-  appId: string | null;
-  vendor: string;
-  docsUrl: string;
-  auth: "none" | "deployment-bearer" | "user-oauth" | "builtin";
-  perInstance: boolean;
-  oneStep: boolean;
-}
-export interface CheckInItem {
-  id: string;
-  botId: string;
-  checkInId: string;
-  title: string;
-  detail: string;
-  sourceApp: string | null;
-  sourceRef: string | null;
-  sourceLink: string | null;
-  status: string;
-  pingId: string | null;
-  deliveredAt: string | null;
-  resolvedAt: string | null;
-  createdAt: string;
-}
-export interface CheckInRunAnswer {
-  queued: boolean;
-  skipped?: SkipReason;
-  why?: string;
-}
-export interface ComponentCallRequest {
-  function: string;
-  arguments?: { [key: string]: unknown };
-}
-export interface Computer {
-  id: string;
-  computer: string;
-  kind: "person" | "bot";
-  personId?: string;
-  person?: { name: string | null; email: string };
-  botId?: string;
-  running: boolean;
-  startedAt: string | null;
-  egress?: string | null;
-  updateAvailable?: boolean;
-}
-export interface ComputerAction {
-  id: string;
-  surface: "cloud" | "local";
-  botId: string | null;
-  toolName: string;
-  command: string;
-  outcome: string;
-  createdAt: string;
-}
-export interface ComputerChallenge {
-  kind: "cloudflare" | "visible-challenge";
-  reason: string;
-  requestId: string;
-}
-export interface ComputerCommandResult {
-  untrusted?: string;
-  command: string;
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  truncated: boolean;
-  timedOut: boolean;
-  elapsedMs: number;
-}
-export interface ComputerControl {
-  holder: "bot" | "human";
-  since: string;
-  requested: boolean;
-  reason?: string;
-  request?: {
-    id: string;
-    toolCallId?: string;
-    reason: string;
-    source: "model" | "cloudflare" | "visible-challenge" | "manual";
-    status: string;
-    createdAt: string;
-    updatedAt: string;
-    expiresAt?: string;
-    finishedAt?: string;
-    interruption?: string;
-    url?: string;
-    keepsPage?: boolean;
-  };
-  transitioning: boolean;
-  resumeSnapshotRequired: boolean;
-  recoveryRequired: boolean;
-  secretId?: string;
-  secretWanted?: string;
-  secretRef?: string;
-  secretSnapshotId?: number;
-  secretEnded?: { id: string; supplied: boolean; reason?: string };
-  heldBy?: string;
-}
-export interface ComputerFileEntry {
-  path: string;
-  kind: "file" | "folder";
-  bytes?: number;
-}
-export interface ComputerFrame {
-  base64: string;
-  width: number;
-  height: number;
-  capturedAt: string;
-  url?: string;
-}
-export interface ComputerNotReady {
-  ready: false;
-  state: string;
-  reason?: string;
-}
-export interface ComputerPageFrame {
-  url: string;
-  title: string | null;
-  frame: string;
-}
-export type ComputerStatus = { botId: string; state: string; reason?: string };
-export interface ConnectedAccount {
+export type AccountDisconnection = {
+  remaining: number;
+  connectionEnded: boolean;
+  revocationRequested: boolean;
+};
+export type ActionAuthorizations = {
+  readable: boolean;
+  reason: string | null;
+  actions: (
+    | {
+        action: string;
+        state: "authorized";
+        scopes: string[];
+        authorization: "held" | "not-required";
+      }
+    | { action: string; state: "needs-consent"; scopes: string[] }
+    | { action: string; state: "needs-admin"; missing: string[] }
+    | { action: string; state: "unknown"; reason: string }
+  )[];
+};
+export type AuthorizeActionRequest = { action: string; returnTo?: B.ReturnTo };
+export type ConnectedAccount = {
   id: string;
   identity: string | null;
   label: string;
   isDefault: boolean;
   connectedAt: string | null;
-}
-export interface ConnectionCheck {
+};
+export type ConnectionCheck = {
   verified: boolean;
   verifiedAt: string | null;
   checkedAction: string | null;
-}
+};
 export type ConnectionCheckState = ConnectionCheck & { checkable: boolean };
+export type ConnectionValues = Record<string, string>;
+export type ConnectAppRequest = {
+  returnTo?: B.ReturnTo;
+  anotherAccount?: boolean;
+  values?: ConnectionValues;
+};
+export type Connection = {
+  appId: string;
+  connectedAt: string;
+  revoked: boolean;
+  scope: string | null;
+  check: ConnectionCheckState | null;
+  canAddAccount: boolean;
+  accountLabel?: string | null;
+  canDisconnect?: boolean;
+};
+export type SharedConnection = {
+  appId: string;
+  connected: boolean;
+  connectedAt: string | null;
+  connectedBy: string | null;
+  accountName: string | null;
+  check: ConnectionCheckState | null;
+};
 export type ConnectionStart =
   | { next: "consent"; authorizationUrl: string }
   | {
@@ -180,230 +80,254 @@ export type ConnectionStart =
       verified: boolean | null;
       checkedAction: string | null;
     };
-export type ConnectionValues = { [key: string]: string };
-export interface ConversationGrant {
-  id: string;
-  threadId: string;
-  botId: string;
-  toolRef: string;
-  effect: string;
-  scope: string;
-  account?: string;
-  kind?: ActionKind;
-  createdAt: string;
-}
-export interface ConversationMember {
-  kind: "bot" | "person";
-  id: string;
-  name: string | null;
-  email?: string;
-  creator?: boolean;
-}
-export interface ConversationWork {
-  kind: "handoff" | "routine";
-  key: string;
-  botId: string;
-  botName: string | null;
-  since: string;
-  routineId?: string;
-}
-export interface CreateCheckInRequest {
-  botId: string;
-  conversationId: string;
-  focus?: string;
-  subject?: string;
-  sourceLink?: string | null;
-  intervalMinutes?: number;
-  enabled?: boolean;
-}
-export interface CreateMemoryRequest {
-  content: string;
-  provenance?: string;
-  enabled?: boolean;
-  scope?: "user_global" | "bot_private";
-  kind?: "semantic" | "procedural" | "episodic";
-  pinned?: boolean;
-  supersedesId?: string;
-}
-export interface CreateMemorySourceRequest {
-  botId: string;
-  toolRef: string;
-  title: string;
-  args?: { [key: string]: unknown };
-}
-export interface CreateRoutineRequest {
-  botId: string;
-  conversationId: string;
-  instruction: string;
-  title?: string;
-  cron: string;
-  timezone?: string;
-  goalId?: string;
-}
-export interface Credential {
-  id: string;
-  kind:
-    | "model"
-    | "connector"
-    | "agent"
-    | "mcp"
-    | "mcp_oauth_client"
-    | "mcp_user_token";
-  provider: string;
-  keyId: string;
-  metadata: { [key: string]: unknown };
-  createdAt: string;
-  revokedAt: string | null;
-}
-export interface CredentialInput {
-  kind: "model" | "connector" | "mcp";
-  provider: string;
-  keyId?: string;
-  metadata?: { [key: string]: string };
-  secret: string;
-}
-export interface Delivery {
-  id: string;
-  transport: "push" | "slack" | "teams" | "sms";
-  kind: "reply" | "question" | "approval" | "attention";
-  state: string;
-  error: string | null;
-  conversationId: string;
-  botId: string;
-  createdAt: string;
-}
-export interface Destination {
-  id: string;
-  transport: "slack" | "teams" | "sms";
-  conversationId: string;
-  botId: string;
-  address: string;
-  optedOutAt: string | null;
-  createdAt: string;
-}
-export interface Device {
-  id: string;
-  platform: "ios" | "android";
-  createdAt: string;
-}
-export interface DirectoryAppEntry {
-  id: string;
-  source: "directory";
-  title: string;
-  summary: string;
-  appId: string | null;
-  logo: string | null;
-  categories: string[];
-  actionCount: number;
-  classifiedCount: number | null;
-  permissionCount: number | null;
-  scopedActionCount: number | null;
-  connectsWith: "sign-in" | "key" | "nothing";
-}
-export type ExportAuditEventsParams = {
-  eventType?: string;
-  excludeEventType?: string;
-  excludeCalls?: string;
-  actorUserId?: string;
-  initiatorKind?: string;
-  targetType?: string;
-  targetId?: string;
-  bot?: string;
-  app?: string;
-  tool?: string;
-  effect?: "read" | "write";
-  intent?: string;
-  rule?: string;
-  from?: string;
-  to?: string;
+export type SharedUseAudience = "owner" | "people" | "team";
+export type SharedUseMember = {
+  kind: "user" | "group" | "team";
+  value: string;
 };
-export interface GitHubAuthorization {
-  provider: "github";
-  authorizationUrl: string;
-}
-export interface GithubEventSource {
-  id: string;
-  source: "github";
-  repository: string;
-  createdAt: string;
-  webhookPath: string;
-}
-export interface GiveableApp {
-  id: string;
+export type SharedUseApproval = {
+  audience: SharedUseAudience;
+  outsideInput: boolean;
+  members: SharedUseMember[];
+};
+export type SharedAccountApproval = SharedUseApproval;
+export type AppAccountModeRequestApprovals = Record<
+  string,
+  SharedAccountApproval
+>;
+export type AppAccountModeChange = {
+  mode: "personal" | "shared";
+  applied: boolean;
+  accountsEnded: { holder: "person" | "deployment"; count: number };
+  bots: { botId: string; approval: SharedAccountApproval }[];
+};
+export type BotSharedApp = {
+  serverId: string;
   title: string;
-  logo: string | null;
-  account: AppAccountKind;
-}
-export interface GoalRun {
+  approval: SharedUseApproval | null;
+  needed: SharedUseApproval;
+  covered: boolean;
+};
+export type SharedUseRequest = {
   id: string;
+  botId: string;
+  botName: string;
+  ownerUserId: string | null;
+  serverId: string;
+  title: string;
+  proposed: SharedUseApproval;
+  current: SharedUseApproval | null;
+  reason: "publish" | "trigger" | "grant" | "refused_call";
+  requestedBy: string;
   status: string;
-  replyText: string | null;
-  error: string | null;
-  waiting: { kind: string; requestId?: string; [key: string]: unknown } | null;
-  startedAt: string | null;
-  finishedAt: string | null;
   createdAt: string;
-}
-export interface GoalSubscription {
-  source:
-    | "manual"
-    | "slack"
-    | "github"
-    | "schedule"
-    | "connector"
-    | "webhook"
-    | "linear"
-    | "sentry"
-    | "pagerduty"
-    | "email";
-  eventType: string;
-}
-export interface GoalTriggerFilter {
-  eventTypes?: string[];
-  field?: { path: string; equals: string };
-}
-export type GoalTriggerKind =
-  | "webhook"
-  | "github"
-  | "linear"
-  | "sentry"
-  | "pagerduty"
-  | "email"
-  | "slack";
-export interface HostAccessGrant {
+};
+export type BotGrantActionChange = {
+  ref: string;
+  name: string;
+  effect: "read" | "write";
+  destructive: boolean;
+};
+export type BotGrantCheck = {
+  ok: boolean;
+  error?: string;
+  problems?: { action: string; message: string }[];
+};
+export type BotGrantReplayedAction = BotGrantActionChange & {
+  calls: number;
+  lastCalled: string;
+};
+export type BotGrantReplayChanges = {
+  added: BotGrantActionChange[];
+  removed: BotGrantActionChange[];
+};
+export type BotGrantReplayReport = {
+  calls: number;
+  runs: number;
+  since: string | null;
+  removedUsed: BotGrantReplayedAction[];
+  callsLost: number;
+  refusedGiven: BotGrantReplayedAction[];
+  callsGained: number;
+  addedUnusedWrites: { ref: string; name: string; destructive: boolean }[];
+  addedUnusedReads: number;
+};
+export type BotGrantTranslation = {
+  actions: string[];
+  grants: string[];
+  otherApps: string[];
+  summary: string | null;
+  explanation: string | null;
+  check: BotGrantCheck;
+  warning: string | null;
+};
+export type SignInStatus = string;
+export type NetworkMode =
+  | "allow_all"
+  | "defaults_plus_allowlist"
+  | "allowlist_only";
+export type NetworkPolicyCandidateScopeKind = "organization" | "group" | "team";
+export type NetworkPolicy = {
   id: string;
-  botId: string;
-  actorId: string;
-  displayName: string;
-  revoked: boolean;
-}
-export interface HostAccessOperation {
-  operationId: string;
-  targetOperationId?: string;
-  kind:
-    | "choose_folder"
-    | "list_files"
-    | "read_file"
-    | "write_file"
-    | "run_command"
-    | "cancel"
-    | "stop";
-  botId: string;
-  actorId: string;
-  grantId?: string;
-  botName?: string;
-  relativePath?: string;
-  content?: string;
-  command?: string;
-  writable?: boolean;
-  commandPolicy?: "ask" | "allow" | "never";
-  expiresAt?: number;
-}
-export interface IdentityProvider {
+  scopeKind: string;
+  scopeId: string;
+  mode: NetworkMode;
+  rules: EgressRule[];
+  locked: boolean;
+  updatedBy: string | null;
+  updatedAt: string;
+};
+export type NetworkPolicyPage = B.Page<"networkPolicies", NetworkPolicy>;
+export type NetworkPolicyCandidate = {
+  scopeKind: NetworkPolicyCandidateScopeKind;
+  scopeId?: string;
+  mode: NetworkMode;
+  rules: EgressRule[];
+  locked?: boolean;
+  limit?: number;
+};
+export type NetworkPolicyInput = {
+  mode: NetworkMode;
+  rules: EgressRule[];
+  locked?: boolean;
+  authoring?: Authoring;
+};
+export type NetworkReplayReport = {
+  scanned: number;
+  covered: number;
+  wouldBlock: number;
+  wouldAllow: number;
+  undecided: number;
+  unchanged: number;
+  hosts: {
+    host: string;
+    change: "block" | "allow";
+    visits: number;
+    bots: string[];
+    lastVisit: string;
+  }[];
+  sites: number;
+};
+export type NetworkTranslation = {
+  mode: "allowlist_only" | "defaults_plus_allowlist";
+  rules: { type: string; value: string; ports?: string }[];
+  summary: string | null;
+  reachable: string[];
+  explanation: string | null;
+  check: RuleCheck;
+  warning: string | null;
+};
+export type OidcIdentityProviderRequest = {
+  protocol: "oidc";
   id: string;
-  issuer: string;
   domain: string;
-  protocol: "saml" | "oidc";
-  registeredBy: string | null;
-}
-export type InvitationSender = { name: string | null; email: string };
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+};
+export type SamlIdentityProviderRequest = {
+  protocol: "saml";
+  id: string;
+  domain: string;
+  issuer: string;
+  entryPoint: string;
+  metadata: string;
+};
+export type ModelUsage = {
+  days: number;
+  summary: {
+    model: string;
+    source: string;
+    runs: number;
+    refused: number;
+    people: number;
+    lastUsedAt: string;
+  }[];
+  recent: {
+    id: string;
+    email: string | null;
+    agentId: string;
+    model: string;
+    source: string;
+    allowed: boolean;
+    createdAt: string;
+  }[];
+};
+export type ComputerAction = {
+  id: string;
+  surface: "cloud" | "local";
+  botId: string | null;
+  toolName: string;
+  command: string;
+  outcome: string;
+  createdAt: string;
+};
+export type ComputerNotReady = { ready: false; state: string; reason?: string };
+export type ComputerPageFrame = {
+  url: string;
+  title: string | null;
+  frame: string;
+};
+export type ComputerStatus = { botId: string; state: string; reason?: string };
+export type ComponentCallRequest = {
+  function: string;
+  arguments?: Record<string, unknown>;
+};
+export type PlaygroundDraftSource = {
+  html: string;
+  css: string;
+  jsFunctions: string;
+  argumentSchema: Record<string, unknown>;
+  sampleArguments: Record<string, unknown>;
+};
+export type Component = {
+  name: string;
+  title: string;
+  kind: string;
+  published: boolean;
+  publishedAt: string | null;
+  description: string | null;
+  source: {
+    html: string;
+    css: string;
+    jsFunctions: string;
+    argumentSchema: Record<string, unknown>;
+    revision: number;
+  } | null;
+  draft: {
+    title: string;
+    description: string;
+    source: PlaygroundDraftSource | null;
+  } | null;
+  hasUnpublishedChanges: boolean | null;
+  withheldFrom: string[] | null;
+  functions: string[] | null;
+  updatedBy: string | null;
+  updatedAt: string;
+};
+export type TeamBotAudience = "team" | "people";
+export type TeamBotConsentAnswerDecision =
+  | "allow_once"
+  | "allow_always"
+  | "allow_all_team_bots"
+  | "skip";
+export type ListBotsScope = "caller" | "organization";
+export type UpdateRouting = Record<
+  "progress" | "decision" | "question" | "attention",
+  I.UpdateRoute
+>;
+export type UpdateNotificationSettingsRequestRouting = Partial<UpdateRouting>;
+export type Transcription = B.Wrap<"text", string>;
+export type NudgeEvent = {
+  nudge: string;
+  action: "shown" | "clicked" | "dismissed";
+  place: "card" | "settings";
+  surface: "web" | "desktop";
+};
+export type ProductEvent = {
+  kind: "result_viewed" | "result_copied";
+  threadId: string;
+  messageId: string;
+  runId?: string;
+  surface: "web" | "desktop" | "mobile";
+};

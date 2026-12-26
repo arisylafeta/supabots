@@ -29,15 +29,10 @@ import {
 import { createAppAccessRoutes } from "./routes/app-access.routes";
 import { createApprovalsOrgRoutes } from "./routes/approvals-org.routes";
 import { createApprovalsPersonRoutes } from "./routes/approvals-person.routes";
-import { createApprovalsPersonRulesRoutes } from "./routes/approvals-person-rules.routes";
 import { createAppsRoutes } from "./routes/apps.routes";
-import { createAttachmentsRoutes } from "./routes/attachments.routes";
-import { createAuditIdpRoutes } from "./routes/audit-idp.routes";
-import { createBotComponentsRoutes } from "./routes/bot-components.routes";
 import { createBotGrantsRoutes } from "./routes/bot-grants.routes";
 import { createBotLifecycleTransportRoutes } from "./routes/bot-lifecycle.routes";
 import { createBotsRoutes } from "./routes/bots.routes";
-import { createBoundariesRoutes } from "./routes/boundaries.routes";
 import { createBrowsersRoutes } from "./routes/browsers.routes";
 import { createCapabilitiesRoutes } from "./routes/capabilities.routes";
 import { createCheckInsRoutes } from "./routes/check-ins.routes";
@@ -45,12 +40,9 @@ import { createComponentsRoutes } from "./routes/components.routes";
 import { createComputersActionsRoutes } from "./routes/computers-actions.routes";
 import { createComputersControlRoutes } from "./routes/computers-control.routes";
 import { createComputersFleetRoutes } from "./routes/computers-fleet.routes";
-import { createComputersWorkspaceRoutes } from "./routes/computers-workspace.routes";
 import { createConnectionsRoutes } from "./routes/connections.routes";
-import { createConversationActionsRoutes } from "./routes/conversation-actions.routes";
 import { createConversationsRoutes } from "./routes/conversations.routes";
 import { createCredentialsRoutes } from "./routes/credentials.routes";
-import { createDeliveriesRoutes } from "./routes/deliveries.routes";
 import { createDeploymentRoutes } from "./routes/deployment.routes";
 import { createGoalTriggersRoutes } from "./routes/goal-triggers.routes";
 import { createGoalsRoutes } from "./routes/goals.routes";
@@ -68,7 +60,6 @@ import { createOrgSettingsRoutes } from "./routes/org-settings.routes";
 import { createOrganizationsRoutes } from "./routes/organizations.routes";
 import { createPasswordsRoutes } from "./routes/passwords.routes";
 import { createPeopleRoutes } from "./routes/people.routes";
-import { createPeopleAccountRoutes } from "./routes/people-account.routes";
 import { createPeoplePrefsRoutes } from "./routes/people-prefs.routes";
 import { createRecorderPublicRoutes } from "./routes/recorder-public.routes";
 import { createReviewerGuidanceRoutes } from "./routes/reviewer-guidance.routes";
@@ -133,7 +124,6 @@ export function buildV2RouterGroups(deps: TransportDeps) {
   const orgAuthed = [
     createPeopleRoutes(deps),
     createPeoplePrefsRoutes(deps),
-    createPeopleAccountRoutes(deps),
     createOrganizationsRoutes(deps),
     createOrgSettingsRoutes({
       enterprise: {
@@ -151,9 +141,7 @@ export function buildV2RouterGroups(deps: TransportDeps) {
     createBotsRoutes({ botOps }),
     createBotLifecycleTransportRoutes(deps),
     createConversationsRoutes(deps),
-    createConversationActionsRoutes(deps),
     createGroupsTransportRoutes(deps),
-    createAttachmentsRoutes(deps),
     createModelsRoutes(deps),
     createConnectionsRoutes(deps),
     createSharedConnectionsRoutes(deps),
@@ -181,25 +169,19 @@ export function buildV2RouterGroups(deps: TransportDeps) {
       readCallerCapabilities,
       stopMemberComputers: stopEnterpriseMemberComputers,
     }),
-    createNetworkPoliciesRoutes(),
-    createBoundariesRoutes(deps),
+    createNetworkPoliciesRoutes(deps),
     createApprovalsPersonRoutes(deps),
-    createApprovalsPersonRulesRoutes(deps),
     createApprovalsOrgRoutes(deps),
     createComputersFleetRoutes(deps),
     createComputersControlRoutes(deps),
     createComputersActionsRoutes(deps),
-    createComputersWorkspaceRoutes(deps),
     createBrowsersRoutes(deps),
     createComponentsRoutes(deps),
-    createBotComponentsRoutes(deps),
     createHostRecorderRoutes(deps),
     createPasswordsRoutes(deps),
     createCredentialsRoutes({ ...deps, parseCredentialInput }),
-    createDeliveriesRoutes(deps),
     createNotificationsRoutes(deps),
     createVoiceTelemetryRoutes({ voiceService }),
-    createAuditIdpRoutes(deps),
     createReviewerGuidanceRoutes(deps),
     createTeamBotsRoutes(deps),
     createTeamsRoutes(),

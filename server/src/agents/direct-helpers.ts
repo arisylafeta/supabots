@@ -26,82 +26,70 @@ import type {
 import { parseVoiceSettings } from "./voice-settings";
 
 const DEV_ACTOR_EMAIL = "dev@openbot.local";
+const NO_ISOLATION =
+  "This Supabots can't give a Bot a computer of its own, so it runs on yours.";
+const isRec = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const err = (error: string) => ({ ok: false as const, error });
 
-function boundedText(
-  value: unknown,
-  maximumLength: number,
-  error: string,
-): string | { ok: false; error: string } {
-  if (typeof value !== "string") return { ok: false, error };
-  const trimmed = value.trim();
-  return trimmed.length > 0 && trimmed.length <= maximumLength
-    ? trimmed
-    : { ok: false, error };
+function boundedText(v: unknown, max: number, error: string) {
+  if (typeof v !== "string") return err(error);
+  const t = v.trim();
+  return t.length > 0 && t.length <= max ? t : err(error);
 }
 
 export function parseAgentInput(
   input: unknown,
 ): { ok: true; value: CreateAgentInput } | { ok: false; error: string } {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return { ok: false, error: "Agent input must be a JSON object." };
-  }
-  const obj = input as Record<string, unknown>;
+  if (!isRec(input)) return err("Agent input must be a JSON object.");
   const name = boundedText(
-    obj.name,
+    input.name,
     80,
     "Name must be text between 1 and 80 characters.",
   );
   if (typeof name !== "string") return name;
-  if (typeof obj.title !== "string" || obj.title.trim().length > 120) {
-    return {
-      ok: false,
-      error: "Title must be text of 120 characters or fewer.",
-    };
-  }
+  if (typeof input.title !== "string" || input.title.trim().length > 120)
+    return err("Title must be text of 120 characters or fewer.");
   const roleDescription = boundedText(
-    obj.roleDescription,
+    input.roleDescription,
     1000,
     "What it does must be text between 1 and 1000 characters.",
   );
   if (typeof roleDescription !== "string") return roleDescription;
-  const visibility =
-    typeof obj.visibility === "string" ? obj.visibility.trim() : "";
-  if (visibility !== "public" && visibility !== "private") {
-    return { ok: false, error: "Visibility must be public or private." };
-  }
-  if (obj.isolated !== undefined && typeof obj.isolated !== "boolean") {
-    return { ok: false, error: "Isolated must be true or false." };
-  }
+  const vis =
+    typeof input.visibility === "string" ? input.visibility.trim() : "";
+  if (vis !== "public" && vis !== "private")
+    return err("Visibility must be public or private.");
+  if (input.isolated !== undefined && typeof input.isolated !== "boolean")
+    return err("Isolated must be true or false.");
   let instructions: string | undefined;
-  if (obj.instructions !== undefined) {
-    const bounded = boundedText(
-      obj.instructions,
+  if (input.instructions !== undefined) {
+    const b = boundedText(
+      input.instructions,
       1000,
       "Instructions must be text between 1 and 1000 characters.",
     );
-    if (typeof bounded !== "string") return bounded;
-    instructions = bounded;
+    if (typeof b !== "string") return b;
+    instructions = b;
   }
-  const voiceSettings = parseVoiceSettings(obj);
-  if (!voiceSettings.ok) return voiceSettings;
-  const imageSettings = parseBotImageSettings(obj);
-  if (!imageSettings.ok) return imageSettings;
-  const avatarDesign = parseBotAvatarDesignInput(obj.avatarDesign);
-  if (!avatarDesign.ok) return avatarDesign;
+  const voice = parseVoiceSettings(input);
+  if (!voice.ok) return voice;
+  const image = parseBotImageSettings(input);
+  if (!image.ok) return image;
+  const avatar = parseBotAvatarDesignInput(input.avatarDesign);
+  if (!avatar.ok) return avatar;
   return {
     ok: true,
     value: {
       name,
-      title: obj.title.trim(),
+      title: input.title.trim(),
       roleDescription,
-      visibility,
-      ...(obj.isolated === undefined ? {} : { isolated: obj.isolated }),
-      ...(instructions === undefined ? {} : { instructions }),
-      ...voiceSettings.value,
-      ...imageSettings.value,
-      ...(avatarDesign.value === undefined
-        ? {}
-        : { avatarDesign: avatarDesign.value }),
+      visibility: vis,
+      ...(input.isolated !== undefined ? { isolated: input.isolated } : {}),
+      ...(instructions !== undefined ? { instructions } : {}),
+      ...voice.value,
+      ...image.value,
+      ...(avatar.value !== undefined ? { avatarDesign: avatar.value } : {}),
     },
   };
 }
@@ -112,68 +100,52 @@ export function parseAvatarUpdateInput(input: unknown):
       value: { avatarDesign: BotAvatarDesign | null; onlyIfUnset: boolean };
     }
   | { ok: false; error: string } {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    return { ok: false, error: "Avatar update input must be a JSON object." };
-  }
-  const record = input as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (key !== "avatarDesign" && key !== "onlyIfUnset") {
-      return {
-        ok: false,
-        error: `Unknown field "${key}" in avatar update payload.`,
-      };
-    }
-  }
-  if (!("avatarDesign" in record) || record.avatarDesign === undefined) {
-    return {
-      ok: false,
-      error: "avatarDesign is required (valid avatar design object or null).",
-    };
-  }
-  const parsedDesign = parseBotAvatarDesignInput(record.avatarDesign);
-  if (!parsedDesign.ok) return parsedDesign;
-  if (
-    record.onlyIfUnset !== undefined &&
-    typeof record.onlyIfUnset !== "boolean"
-  ) {
-    return { ok: false, error: "onlyIfUnset must be true or false." };
-  }
+  if (!isRec(input)) return err("Avatar update input must be a JSON object.");
+  for (const key of Object.keys(input))
+    if (key !== "avatarDesign" && key !== "onlyIfUnset")
+      return err(`Unknown field "${key}" in avatar update payload.`);
+  if (!("avatarDesign" in input) || input.avatarDesign === undefined)
+    return err(
+      "avatarDesign is required (valid avatar design object or null).",
+    );
+  const parsed = parseBotAvatarDesignInput(input.avatarDesign);
+  if (!parsed.ok) return parsed;
+  if (input.onlyIfUnset !== undefined && typeof input.onlyIfUnset !== "boolean")
+    return err("onlyIfUnset must be true or false.");
   return {
     ok: true,
     value: {
-      avatarDesign: parsedDesign.value ?? null,
-      onlyIfUnset: record.onlyIfUnset === true,
+      avatarDesign: parsed.value ?? null,
+      onlyIfUnset: input.onlyIfUnset === true,
     },
   };
 }
 
-export function baseBotDto(actor: AgentActor, agent: AgentProfile) {
+export function baseBotDto(actor: AgentActor, a: AgentProfile) {
   return {
-    id: agent.id,
-    name: agent.name,
-    title: agent.title,
-    roleDescription: agent.roleDescription,
-    avatarSeed: agent.avatarSeed,
-    avatarDesign: agent.avatarDesign ?? null,
-    visibility: agent.visibility,
-    hidden: agent.hidden,
-    pinned: agent.pinned,
-    systemOwned: agent.systemOwned,
+    id: a.id,
+    name: a.name,
+    title: a.title,
+    roleDescription: a.roleDescription,
+    avatarSeed: a.avatarSeed,
+    avatarDesign: a.avatarDesign ?? null,
+    visibility: a.visibility,
+    hidden: a.hidden,
+    pinned: a.pinned,
+    systemOwned: a.systemOwned,
     endpoint: null,
     hasAuth: false,
     hasCallbackToken: false,
-    isolated: agent.isolated,
-    ...(agent.instructions ? { instructions: agent.instructions } : {}),
+    isolated: a.isolated,
+    ...(a.instructions ? { instructions: a.instructions } : {}),
     framework: "Supabots",
-    ...(agent.voiceInstructions
-      ? { voiceInstructions: agent.voiceInstructions }
-      : {}),
-    ...(agent.voice ? { voice: agent.voice } : {}),
-    ...(agent.imageProvider ? { imageProvider: agent.imageProvider } : {}),
-    ...(agent.imageModel ? { imageModel: agent.imageModel } : {}),
-    canManage: canManageAgent(actor, agent),
-    mine: agent.ownerUserId === actor.id,
-    assignedToMe: agent.assignedToMe ?? false,
+    ...(a.voiceInstructions ? { voiceInstructions: a.voiceInstructions } : {}),
+    ...(a.voice ? { voice: a.voice } : {}),
+    ...(a.imageProvider ? { imageProvider: a.imageProvider } : {}),
+    ...(a.imageModel ? { imageModel: a.imageModel } : {}),
+    canManage: canManageAgent(actor, a),
+    mine: a.ownerUserId === actor.id,
+    assignedToMe: a.assignedToMe ?? false,
     builtIn: true,
     runsOnOpenBotModel: true,
     keyFromOpenBot: false,
@@ -186,17 +158,15 @@ export async function buildBotDtos(
   isolationAvailable: boolean,
 ) {
   const owners = new Map<string, boolean>();
-  for (const agent of list) {
-    if (!agent.isolated || !agent.ownerUserId) continue;
-    if (owners.has(agent.ownerUserId)) continue;
-    owners.set(agent.ownerUserId, await mayIsolate(agent.ownerUserId));
-  }
-  return list.map((agent) => ({
-    ...baseBotDto(actor, agent),
+  for (const a of list)
+    if (a.isolated && a.ownerUserId && !owners.has(a.ownerUserId))
+      owners.set(a.ownerUserId, await mayIsolate(a.ownerUserId));
+  return list.map((a) => ({
+    ...baseBotDto(actor, a),
     ...isolationState(
-      agent,
+      a,
       isolationAvailable,
-      agent.ownerUserId ? (owners.get(agent.ownerUserId) ?? false) : false,
+      a.ownerUserId ? (owners.get(a.ownerUserId) ?? false) : false,
     ),
   }));
 }
@@ -251,7 +221,7 @@ export function classifyAgentStoreError(error: unknown): {
     };
   if (error instanceof AgentAssignedError)
     return { status: 409, detail: error.message };
-  if (error instanceof IsolationRefusedError) {
+  if (error instanceof IsolationRefusedError)
     return {
       status: 403,
       detail: error.message,
@@ -259,12 +229,8 @@ export function classifyAgentStoreError(error: unknown): {
         ? { extra: { capability: "isolatedComputers" } }
         : {}),
     };
-  }
   return null;
 }
-
-const NO_ISOLATION =
-  "This Supabots can't give a Bot a computer of its own, so it runs on yours.";
 
 export type BotDto = Awaited<ReturnType<typeof buildBotDtos>>[number];
 export type AgentOpOutcome<T> =
@@ -296,18 +262,24 @@ export function createAgentOps(deps: {
     detail,
     ...(extra ? { extra } : {}),
   });
+  const audit = (
+    actor: AppVariables["actor"],
+    ev: Extract<AuditEventType, `bot.${string}`>,
+    id?: string,
+    payload?: Record<string, unknown>,
+  ) => recordBotAudit(auditStore, actor, ev, id, payload);
 
   async function refuseIso(
     actor: AppVariables["actor"],
     reason: "capability" | "unowned" | "deployment",
     message: string,
-    agentId: string | undefined,
+    id: string | undefined,
     name: string,
   ): Promise<AgentOpOutcome<never>> {
-    await recordBotAudit(auditStore, actor, "bot.isolation_refused", agentId, {
+    await audit(actor, "bot.isolation_refused", id, {
       reason,
       name,
-      ...(agentId ? {} : { attempted: "create" }),
+      ...(id ? {} : { attempted: "create" }),
     });
     return fail(
       reason === "deployment" ? 400 : 403,
@@ -328,7 +300,10 @@ export function createAgentOps(deps: {
     }
   }
 
-  async function saveWithIsolation<T>(
+  const withId = <T>(id: string, fn: () => Promise<AgentOpOutcome<T>>) =>
+    !id.trim() ? Promise.resolve(fail(400, "A Bot id is required.")) : wrap(fn);
+
+  async function save<T>(
     actor: AppVariables["actor"],
     id: string | undefined,
     rawBody: unknown,
@@ -344,25 +319,22 @@ export function createAgentOps(deps: {
         id,
         parsed.value.name,
       );
-    try {
-      return { ok: true, data: await run(parsed.value) };
-    } catch (error) {
-      if (error instanceof IsolationRefusedError)
-        return refuseIso(
-          actor,
-          error.reason,
-          error.message,
-          id,
-          parsed.value.name,
-        );
-      const c = classifyAgentStoreError(error);
-      if (c) return fail(c.status, c.detail, c.extra);
-      throw error;
-    }
+    return wrap(async () => {
+      try {
+        return { ok: true, data: await run(parsed.value) };
+      } catch (error) {
+        if (error instanceof IsolationRefusedError)
+          return refuseIso(
+            actor,
+            error.reason,
+            error.message,
+            id,
+            parsed.value.name,
+          );
+        throw error;
+      }
+    });
   }
-
-  const withId = <T>(id: string, fn: () => Promise<AgentOpOutcome<T>>) =>
-    !id.trim() ? Promise.resolve(fail(400, "A Bot id is required.")) : wrap(fn);
 
   return {
     list: (actor: AppVariables["actor"], hidden: boolean) =>
@@ -377,40 +349,40 @@ export function createAgentOps(deps: {
 
     get: (actor: AppVariables["actor"], id: string) =>
       withId(id, async () => {
-        const agent = await store.get(actor, id);
-        return agent
-          ? { ok: true, data: await dto(actor, agent) }
+        const a = await store.get(actor, id);
+        return a
+          ? { ok: true, data: await dto(actor, a) }
           : fail(404, "Couldn't find that Bot.");
       }),
 
     create: (actor: AppVariables["actor"], rawBody: unknown) =>
-      saveWithIsolation(actor, undefined, rawBody, async (v) => {
-        const agent = await store.create(actor, {
+      save(actor, undefined, rawBody, async (v) => {
+        const a = await store.create(actor, {
           ...v,
           systemPrompt: v.roleDescription,
         });
-        await recordBotAudit(auditStore, actor, "bot.created", agent.id, {
+        await audit(actor, "bot.created", a.id, {
           name: v.name,
           visibility: v.visibility,
           ...(v.isolated ? { isolated: true } : {}),
         });
-        return dto(actor, agent);
+        return dto(actor, a);
       }),
 
     update: (actor: AppVariables["actor"], id: string, rawBody: unknown) =>
-      saveWithIsolation(actor, id, rawBody, async (v) => {
-        const agent = await store.update(actor, id, v);
-        await recordBotAudit(auditStore, actor, "bot.updated", agent.id, {
+      save(actor, id, rawBody, async (v) => {
+        const a = await store.update(actor, id, v);
+        await audit(actor, "bot.updated", a.id, {
           name: v.name,
           visibility: v.visibility,
-          ...(v.isolated === undefined ? {} : { isolated: v.isolated }),
+          ...(v.isolated !== undefined ? { isolated: v.isolated } : {}),
         });
         const sharedApps =
           v.visibility === "public"
-            ? await afterExposureChange(sharedUse, actor, agent.id)
+            ? await afterExposureChange(sharedUse, actor, a.id)
             : undefined;
         return {
-          bot: await dto(actor, agent),
+          bot: await dto(actor, a),
           ...(sharedApps !== undefined ? { sharedApps } : {}),
         };
       }),
@@ -421,36 +393,36 @@ export function createAgentOps(deps: {
       rawBody: unknown,
     ) =>
       withId(id, async () => {
-        const parsed = parseAvatarUpdateInput(rawBody);
-        if (!parsed.ok) return fail(400, parsed.error);
-        const agent = await store.updateAvatarDesign(
+        const p = parseAvatarUpdateInput(rawBody);
+        if (!p.ok) return fail(400, p.error);
+        const a = await store.updateAvatarDesign(
           actor,
           id,
-          parsed.value.avatarDesign,
-          { onlyIfUnset: parsed.value.onlyIfUnset },
+          p.value.avatarDesign,
+          { onlyIfUnset: p.value.onlyIfUnset },
         );
-        await recordBotAudit(auditStore, actor, "bot.updated", agent.id, {
-          name: agent.name,
-          visibility: agent.visibility,
+        await audit(actor, "bot.updated", a.id, {
+          name: a.name,
+          visibility: a.visibility,
           avatarUpdated: true,
         });
-        return { ok: true, data: await dto(actor, agent) };
+        return { ok: true, data: await dto(actor, a) };
       }),
 
     duplicate: (actor: AppVariables["actor"], id: string) =>
       withId(id, async () => {
-        const agent = await store.duplicate(actor, id);
-        await recordBotAudit(auditStore, actor, "bot.duplicated", agent.id, {
+        const a = await store.duplicate(actor, id);
+        await audit(actor, "bot.duplicated", a.id, {
           copiedFrom: id,
-          ...(agent.isolated ? { isolated: true } : {}),
+          ...(a.isolated ? { isolated: true } : {}),
         });
-        return { ok: true, data: await dto(actor, agent) };
+        return { ok: true, data: await dto(actor, a) };
       }),
 
     remove: (actor: AppVariables["actor"], id: string) =>
       withId(id, async () => {
         await store.softDelete(actor, id);
-        await recordBotAudit(auditStore, actor, "bot.deleted", id);
+        await audit(actor, "bot.deleted", id);
         return { ok: true, data: null };
       }),
 
@@ -462,9 +434,10 @@ export function createAgentOps(deps: {
       returnBot: boolean,
     ) =>
       wrap(async () => {
-        if (kind === "hidden") await store.setHidden(actor, id, value);
-        else await store.setPinned(actor, id, value);
-        const event =
+        await (kind === "hidden"
+          ? store.setHidden(actor, id, value)
+          : store.setPinned(actor, id, value));
+        const ev =
           kind === "hidden"
             ? value
               ? "bot.hidden"
@@ -472,11 +445,11 @@ export function createAgentOps(deps: {
             : value
               ? "bot.pinned"
               : "bot.unpinned";
-        await recordBotAudit(auditStore, actor, event, id);
+        await audit(actor, ev, id);
         if (!returnBot) return { ok: true, data: null as BotDto | null };
-        const agent = await store.get(actor, id);
-        return agent
-          ? { ok: true, data: await dto(actor, agent) }
+        const a = await store.get(actor, id);
+        return a
+          ? { ok: true, data: await dto(actor, a) }
           : fail(404, "Couldn't find that Bot.");
       }),
   };

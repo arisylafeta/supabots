@@ -1,5 +1,40 @@
+import type { VoiceTelemetryRoutes } from "@server-routes/voice-telemetry.routes";
 import * as H from "../hc-client";
 import type * as M from "../models";
+
+const V = H.hcFactory((b, i) => H.hc<VoiceTelemetryRoutes>(b, i));
+
+export const listVoiceSessions = V.asQ1<M.VoiceSessionPage>(
+  (c, conversationId, query) =>
+    c.conversations[":conversationId"]["voice-sessions"].$get({
+      param: { conversationId },
+      query,
+    }),
+);
+export const saveVoiceSession = V.asB1<
+  {
+    id: string;
+    anchorMessageId: string | null;
+    startedAt: string;
+    endedAt: string;
+    transcript: M.VoiceTranscriptEntry[];
+  },
+  { session: M.VoiceSession; notice?: string }
+>((c, conversationId, json, o) =>
+  c.conversations[":conversationId"]["voice-sessions"].$post(
+    { param: { conversationId }, json },
+    o,
+  ),
+);
+export const recordAppError = V.b0((c, json: M.AppError, o) =>
+  c["app-errors"].$post({ json }, o),
+);
+export const recordNudgeEvent = V.b0((c, json: M.NudgeEvent, o) =>
+  c["nudge-events"].$post({ json }, o),
+);
+export const recordProductEvent = V.b0((c, json: M.ProductEvent, o) =>
+  c["product-events"].$post({ json }, o),
+);
 
 export const confirmPhoneDestination = H.p1<
   { verificationId: string; code: string },
@@ -20,39 +55,21 @@ export const linkChatDestination = H.p1<
     expiresAt: string;
   }
 >("/people", "/destinations/link-chat");
-export const listDeliveries = H.q1<H.Pg<"deliveries", M.Delivery>, H.Cp>(
+export const listDeliveries = H.q1<H.Pg<"deliveries", M.Delivery>>(
   "/people",
   "/deliveries",
 );
-export const listDestinations = H.q1<H.Pg<"destinations", M.Destination>, H.Cp>(
+export const listDestinations = H.q1<H.Pg<"destinations", M.Destination>>(
   "/people",
   "/destinations",
 );
-export const listDevices = H.q1<H.Pg<"devices", M.Device>, H.Cp>(
+export const listDevices = H.q1<H.Pg<"devices", M.Device>>(
   "/people",
   "/devices",
 );
 export const listNotificationTransports = H.q0<
-  H.Pg<"notificationTransports", M.NotificationTransportOption>,
-  H.Cp
+  H.Pg<"notificationTransports", M.NotificationTransportOption>
 >("/notification-transports");
-export const listVoiceSessions = H.q1<M.VoiceSessionPage>(
-  "/conversations",
-  "/voice-sessions",
-);
-export const recordAppError = H.p0<M.AppError>("/app-errors");
-export const recordNudgeEvent = H.p0<M.NudgeEvent>("/nudge-events");
-export const recordProductEvent = H.p0<M.ProductEvent>("/product-events");
-export const saveVoiceSession = H.p1<
-  {
-    id: string;
-    anchorMessageId: string | null;
-    startedAt: string;
-    endedAt: string;
-    transcript: M.VoiceTranscriptEntry[];
-  },
-  { session: M.VoiceSession; notice?: string }
->("/conversations", "/voice-sessions");
 export const updateBotNotificationSettings = H.k2<
   { notify: "all" | "needs_input" | "none" },
   { botId: string; notify: "all" | "needs_input" | "none" }

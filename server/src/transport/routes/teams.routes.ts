@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   notAvailable,
   type OrgContext,
@@ -5,8 +6,13 @@ import {
   problem,
   tagOp,
 } from "../org";
+import * as S from "../schemas";
 
 const route = tagOp("Teams");
+const membersPage = z.object({
+  members: z.array(z.string()),
+  nextCursor: z.string().nullable(),
+});
 
 const enterpriseOnly = (c: OrgContext) =>
   notAvailable(
@@ -22,17 +28,36 @@ const teamNotFound = (c: OrgContext) =>
 export function createTeamsRoutes() {
   return orgFactory
     .createApp()
-    .get("/teams", route("listTeams"), (c) =>
-      c.json({ teams: [], canCreate: false, nextCursor: null }, 200),
+    .get("/teams", route.list("listTeams", S.teamsPageSchema), (c) =>
+      c.json(
+        {
+          teams: [] as Array<z.infer<typeof S.teamSchema>>,
+          canCreate: false as boolean,
+          nextCursor: null as string | null,
+        },
+        200,
+      ),
     )
-    .post("/teams", route("createTeam", 201), enterpriseOnly)
-    .get("/teams/:teamId", route("getTeam"), teamNotFound)
-    .patch("/teams/:teamId", route("updateTeam"), teamNotFound)
+    .post(
+      "/teams",
+      route("createTeam", 201, S.createTeamInputSchema, S.teamSchema),
+      enterpriseOnly,
+    )
+    .get("/teams/:teamId", route("getTeam", S.teamSchema), teamNotFound)
+    .patch(
+      "/teams/:teamId",
+      route("updateTeam", S.createTeamInputSchema, S.teamSchema),
+      teamNotFound,
+    )
     .delete("/teams/:teamId", route("deleteTeam", 204), teamNotFound)
-    .get("/teams/:teamId/members", route("listTeamMembers"), teamNotFound)
+    .get(
+      "/teams/:teamId/members",
+      route.list("listTeamMembers", membersPage),
+      teamNotFound,
+    )
     .put(
       "/teams/:teamId/members/:memberId",
-      route("putTeamMember"),
+      route("putTeamMember", S.teamSchema),
       teamNotFound,
     )
     .delete(

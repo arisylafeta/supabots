@@ -1,29 +1,16 @@
 import { z } from "zod";
-import type { AuditStore } from "../../audit";
-import type { BotBrowserRouteDeps } from "../../browser/bot-browser-state";
 import { createDirectBotBrowserService } from "../../browser/direct-service";
 import { seatOf } from "../../computer/route-context";
 import { computerControlOps } from "../../computer/routes-control";
-import { orgFactory, tagOp } from "../org";
-import {
-  type ComputerBaseDeps,
-  createComputerGuard,
-} from "./computers-fleet.routes";
+import { computerWorkspaceOps } from "../../computer/routes-workspace";
+import type { TransportDeps } from "../deps";
+import * as O from "../org";
+import { createComputerGuard } from "./computers-fleet.routes";
 
-const route = tagOp("Computers");
+const route = O.tagOp("Computers");
 
-export interface ComputersControlRouteDeps extends ComputerBaseDeps {
-  auditStore?: AuditStore;
-  coworker?: {
-    botBrowser?: Omit<
-      BotBrowserRouteDeps,
-      "gateway" | "auditStore" | "botName"
-    >;
-  };
-}
-
-/** Org-scoped Computer Human-in-the-Loop Control Handoff routes (6 chained routes). */
-export function createComputersControlRoutes(deps: ComputersControlRouteDeps) {
+/** Org-scoped Computer Control Handoff, Shell Exec & Workspace Files routes (10 chained routes). */
+export function createComputersControlRoutes(deps: TransportDeps) {
   const { gateway, noComputer, compErr, guardBot, runAct } =
     createComputerGuard(deps);
   const botBrowser =
@@ -34,9 +21,12 @@ export function createComputersControlRoutes(deps: ComputersControlRouteDeps) {
           auditStore: deps.auditStore,
         })
       : null;
-  const ops = gateway ? computerControlOps(gateway, botBrowser) : null;
+  const ctrl = gateway ? computerControlOps(gateway, botBrowser) : null;
+  const ws = gateway ? computerWorkspaceOps(gateway) : null;
+  const act = (fn?: Parameters<typeof runAct>[1]) => (c: O.OrgContext) =>
+    fn ? runAct(c, fn) : noComputer(c);
 
-  return orgFactory
+  return O.orgFactory
     .createApp()
     .get(
       "/computers/:botId/control",
@@ -63,27 +53,43 @@ export function createComputersControlRoutes(deps: ComputersControlRouteDeps) {
     .post(
       "/computers/:botId/control/request",
       route("requestComputerControl"),
-      (c) => (ops ? runAct(c, ops.requestHelp) : noComputer(c)),
+      act(ctrl?.requestHelp),
     )
     .post(
       "/computers/:botId/control/take",
       route("takeComputerControl"),
-      (c) => (ops ? runAct(c, ops.take) : noComputer(c)),
+      act(ctrl?.take),
     )
     .post(
       "/computers/:botId/control/release",
       route("releaseComputerControl"),
-      (c) => (ops ? runAct(c, ops.release) : noComputer(c)),
+      act(ctrl?.release),
     )
     .post(
       "/computers/:botId/control/cancel",
       route("cancelComputerControl"),
-      (c) => (ops ? runAct(c, ops.cancel) : noComputer(c)),
+      act(ctrl?.cancel),
     )
     .post(
       "/computers/:botId/control/secret",
       route("requestComputerSecret"),
-      (c) => (ops ? runAct(c, ops.requestSecret) : noComputer(c)),
+      act(ctrl?.requestSecret),
+    )
+    .post("/computers/:botId/exec", route("runComputerCommand"), act(ws?.exec))
+    .post(
+      "/computers/:botId/files/list",
+      route("listComputerFiles"),
+      act(ws?.listFiles),
+    )
+    .post(
+      "/computers/:botId/files/read",
+      route("readComputerFile"),
+      act(ws?.readFile),
+    )
+    .post(
+      "/computers/:botId/files/write",
+      route("writeComputerFile"),
+      act(ws?.writeFile),
     );
 }
 

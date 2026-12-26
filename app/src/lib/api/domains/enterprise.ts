@@ -1,8 +1,11 @@
+import type { ReviewerGuidanceRoutes } from "@server-routes/reviewer-guidance.routes";
+import type { TeamsRoutes } from "@server-routes/teams.routes";
 import * as H from "../hc-client";
 import type * as M from "../models";
 
+const T = H.hcFactory((b, i) => H.hc<TeamsRoutes>(b, i));
+const G = H.hcFactory((b, i) => H.hc<ReviewerGuidanceRoutes>(b, i));
 const TB = "/team-bots";
-const RG = "/reviewer-guidance";
 const IDP = "/identity-providers";
 const AE = "/audit-events";
 const WI = "/what-if";
@@ -11,6 +14,37 @@ type WhatIfCheck = {
   labels: M.WhatIfLabels;
   result: M.WhatIfResult;
 };
+
+export const listTeams = T.q0((c, query) => c.teams.$get({ query }));
+export const getReviewerGuidance = G.g0((c) => c["reviewer-guidance"].$get());
+export const deleteReviewerGuidance = G.a0((c, o) =>
+  c["reviewer-guidance"].$delete({}, o),
+);
+export const getReviewerGuidanceReplaySample =
+  G.asQ0<M.ReviewerGuidanceReplaySample>((c, query) =>
+    c["reviewer-guidance"].replay.$get({ query }),
+  );
+export const checkReviewerGuidance = G.asB0<
+  H.Wr<"text", string>,
+  {
+    summary: string | null;
+    explanation: string;
+    check: M.ReviewerGuidanceCheck;
+  }
+>((c, json, o) => c["reviewer-guidance"].check.$post({ json }, o));
+export const replaceReviewerGuidance = G.asB0<
+  H.Wr<"text", string>,
+  {
+    guidance: string;
+    summary: string | null;
+    explanation: string;
+    check: M.ReviewerGuidanceCheck;
+  }
+>((c, json, o) => c["reviewer-guidance"].$put({ json }, o));
+export const replayReviewerGuidance = G.asB0<
+  { text: string; limit?: number },
+  M.ReviewerGuidanceReplay
+>((c, json, o) => c["reviewer-guidance"].replay.$post({ json }, o));
 
 export const answerTeamBotConsent = H.p1<{
   serverId: string;
@@ -28,14 +62,6 @@ export const assignTeamBot = H.h2<M.PublishedTeamBot>(
   TB,
   "/group-assignments",
 );
-export const checkReviewerGuidance = H.p0<
-  H.Wr<"text", string>,
-  {
-    summary: string | null;
-    explanation: string;
-    check: M.ReviewerGuidanceCheck;
-  }
->(`${RG}/check`);
 export const checkWhatIf = H.p0<
   { action: M.WhatIfAction; question?: string },
   WhatIfCheck
@@ -46,7 +72,6 @@ export const createIdentityProvider = H.p0<
   H.Wr<"identityProvider", M.IdentityProvider>
 >(IDP);
 export const deleteIdentityProvider = H.d1(IDP);
-export const deleteReviewerGuidance = H.h0("DELETE", RG);
 export const explainAuditEvent = H.g1<
   WhatIfCheck & { recorded: M.WhatIfRecorded }
 >(`${WI}/explanations`);
@@ -56,11 +81,6 @@ export const exportAuditEvents = H.q0<string, M.ExportAuditEventsParams>(
 export const getAuditEventVocabulary = H.g0<M.AuditVocabulary>(
   `${AE}/vocabulary`,
 );
-export const getReviewerGuidance = H.g0<{ guidance: string | null }>(RG);
-export const getReviewerGuidanceReplaySample = H.q0<
-  M.ReviewerGuidanceReplaySample,
-  { limit?: number }
->(`${RG}/replay`);
 export const listAuditEvents = H.q0<
   H.Pg<"auditEvents", M.AuditEvent>,
   M.ListAuditEventsParams
@@ -68,7 +88,6 @@ export const listAuditEvents = H.q0<
 export const listIdentityProviders =
   H.q0<H.Pg<"identityProviders", M.IdentityProvider>>(IDP);
 export const listTeamBots = H.q0<H.Pg<"teamBots", M.TeamBot>>(TB);
-export const listTeams = H.q0<M.TeamPage>("/teams");
 export const publishTeamBot = H.u1<
   {
     audience: M.TeamBotAudience;
@@ -78,18 +97,5 @@ export const publishTeamBot = H.u1<
   },
   M.PublishedTeamBot
 >(TB);
-export const replaceReviewerGuidance = H.u0<
-  H.Wr<"text", string>,
-  {
-    guidance: string;
-    summary: string | null;
-    explanation: string;
-    check: M.ReviewerGuidanceCheck;
-  }
->(RG);
-export const replayReviewerGuidance = H.p0<
-  { text: string; limit?: number },
-  M.ReviewerGuidanceReplay
->(`${RG}/replay`);
 export const unassignTeamBot = H.d2(TB, "/group-assignments");
 export const unpublishTeamBot = H.d1(TB);

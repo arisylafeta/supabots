@@ -96,18 +96,31 @@ const appSource = (s: RawServer): "catalogue" | "address" | "directory" =>
       ? "directory"
       : "address";
 
-function connectsWith(s: RawServer) {
-  if (appSource(s) !== "directory") return null;
-  if (s.authScheme === null) return "unreadable" as const;
-  if (/^(none|no_auth|no-auth)$/i.test(s.authScheme)) return "nothing" as const;
-  return /oauth|consent/i.test(s.authScheme)
-    ? ("sign-in" as const)
-    : ("key" as const);
-}
+const connectsWith = (s: RawServer) =>
+  appSource(s) !== "directory"
+    ? null
+    : s.authScheme === null
+      ? ("unreadable" as const)
+      : /^(none|no_auth|no-auth)$/i.test(s.authScheme)
+        ? ("nothing" as const)
+        : /oauth|consent/i.test(s.authScheme)
+          ? ("sign-in" as const)
+          : ("key" as const);
+
+type MappedAppTool = {
+  name: string;
+  ref: string;
+  description: string;
+  effect: "read" | "write";
+  destructive: boolean;
+  grantedTo: string[];
+  ownerGrantedTo?: string[];
+};
 
 export function mapApp(s: RawServer) {
   const source = appSource(s);
   const toolkit = source === "directory" ? brokeredToolkit(s.url) : null;
+  const vendor: string | null = s.vendor ?? null;
   return {
     id: s.id,
     title: s.title,
@@ -120,7 +133,7 @@ export function mapApp(s: RawServer) {
           : null,
     address: source === "address" ? s.url : null,
     logo: s.logo ?? null,
-    vendor: s.vendor ?? null,
+    vendor,
     summary: s.summary ?? "",
     docsUrl: s.docsUrl ?? "",
     connectsWith: connectsWith(s),
@@ -137,15 +150,17 @@ export function mapApp(s: RawServer) {
     toolsRefreshedAt: s.toolsRefreshedAt ?? null,
     lastError: s.lastError ?? null,
     skippedTools: s.skippedTools ?? [],
-    tools: (s.tools ?? []).map((t) => ({
-      name: t.name,
-      ref: t.ref,
-      description: t.description ?? "",
-      effect: t.effect,
-      destructive: Boolean(t.destructive),
-      grantedTo: t.grantedTo ?? [],
-      ownerGrantedTo: t.ownerGrantedTo ?? [],
-    })),
+    tools: (s.tools ?? []).map(
+      (t): MappedAppTool => ({
+        name: t.name,
+        ref: t.ref,
+        description: t.description ?? "",
+        effect: t.effect,
+        destructive: Boolean(t.destructive),
+        grantedTo: t.grantedTo ?? [],
+        ownerGrantedTo: t.ownerGrantedTo ?? [],
+      }),
+    ),
     withdrawn: (s.withdrawn ?? []).map((g) => ({
       ref: g.ref,
       name: g.name,
@@ -172,14 +187,17 @@ export const mapBotApp = (a: RawAppAccess) => ({
   logo: a.logo ?? null,
   source:
     a.provider === "catalogue"
-      ? "catalogue"
+      ? ("catalogue" as const)
       : a.provider === "custom"
-        ? "address"
-        : "directory",
+        ? ("address" as const)
+        : ("directory" as const),
   account: a.account,
   connect: a.connect ?? null,
   state: a.state,
-  unavailable: a.unavailable ?? null,
+  unavailable:
+    a.unavailable === "composio_unconfigured"
+      ? ("directory_unavailable" as const)
+      : (a.unavailable ?? null),
   accountHolder: a.accountHolder ?? null,
   asksFirst: Boolean(a.asksFirst),
   granted: Boolean(a.granted),
@@ -207,48 +225,46 @@ export const mapAccessRequest = (r: RawAccessRequest) => ({
   resolvedBy: r.resolvedBy ?? null,
 });
 
-export const mapApprovalAnswer = (data: {
+export const mapApprovalAnswer = (d: {
   request: RawAccessRequest;
   enabled?: boolean;
   granted?: string[];
 }) => ({
-  appAccessRequest: mapAccessRequest(data.request),
-  enabled: Boolean(data.enabled),
-  granted: data.granted ?? [],
+  appAccessRequest: mapAccessRequest(d.request),
+  enabled: Boolean(d.enabled),
+  granted: d.granted ?? [],
 });
 
-export function mapGrants(data: RawGranted): BotGrant[] {
-  return [
-    ...(data.tools ?? []).map((t): BotGrant => {
-      const i = t.ref.indexOf("/");
-      return {
-        id:
-          i === -1
-            ? `action:${t.ref}:`
-            : `action:${t.ref.slice(0, i)}:${t.ref.slice(i + 1)}`,
-        kind: "action",
-        ref: t.ref,
-        action: {
-          appId: t.ref.split("/")[0] ?? "",
-          name: t.toolName,
-          description: t.description ?? "",
-          destructive: Boolean(t.destructive),
-          read: Boolean(t.read),
-        },
-        skill: null,
-      };
+export const mapGrants = (data: RawGranted): BotGrant[] => [
+  ...(data.tools ?? []).map((t): BotGrant => {
+    const i = t.ref.indexOf("/");
+    return {
+      id:
+        i === -1
+          ? `action:${t.ref}:`
+          : `action:${t.ref.slice(0, i)}:${t.ref.slice(i + 1)}`,
+      kind: "action",
+      ref: t.ref,
+      action: {
+        appId: t.ref.split("/")[0] ?? "",
+        name: t.toolName,
+        description: t.description ?? "",
+        destructive: Boolean(t.destructive),
+        read: Boolean(t.read),
+      },
+      skill: null,
+    };
+  }),
+  ...(data.skills ?? []).map(
+    (s): BotGrant => ({
+      id: `skill:${s.slug}`,
+      kind: "skill",
+      ref: s.slug,
+      action: null,
+      skill: { slug: s.slug, title: s.title, summary: s.summary ?? "" },
     }),
-    ...(data.skills ?? []).map(
-      (s): BotGrant => ({
-        id: `skill:${s.slug}`,
-        kind: "skill",
-        ref: s.slug,
-        action: null,
-        skill: { slug: s.slug, title: s.title, summary: s.summary ?? "" },
-      }),
-    ),
-  ];
-}
+  ),
+];
 
 export function parseGrantId(grantId: string): {
   kind: "mcp" | "skill" | "bot";
@@ -256,23 +272,19 @@ export function parseGrantId(grantId: string): {
   v2Kind: BotGrant["kind"];
 } | null {
   const colon = grantId.indexOf(":");
-  if (colon === -1) return null;
-  const prefix = grantId.slice(0, colon);
-  const rest = grantId.slice(colon + 1);
+  const prefix = colon === -1 ? "" : grantId.slice(0, colon);
+  const rest = colon === -1 ? "" : grantId.slice(colon + 1);
   if (!rest) return null;
   if (prefix === "skill" || prefix === "bot")
     return { kind: prefix, ref: rest, v2Kind: prefix };
-  if (prefix === "action") {
-    const inner = rest.indexOf(":");
-    return inner > 0
-      ? {
-          kind: "mcp",
-          ref: `${rest.slice(0, inner)}/${rest.slice(inner + 1)}`,
-          v2Kind: "action",
-        }
-      : null;
-  }
-  return null;
+  const inner = prefix === "action" ? rest.indexOf(":") : -1;
+  return inner > 0
+    ? {
+        kind: "mcp",
+        ref: `${rest.slice(0, inner)}/${rest.slice(inner + 1)}`,
+        v2Kind: "action",
+      }
+    : null;
 }
 
 export const outcomeError = (
@@ -284,10 +296,10 @@ export const outcomeError = (
     ...(o.extra ? { extra: o.extra } : {}),
   });
 
-export async function forwardResponse<T>(
+export async function forwardResponse<T, R>(
   c: OrgContext,
   res: Response,
-  mapper: (data: T) => unknown,
+  mapper: (data: T) => R,
   status: 200 | 201 = 200,
 ) {
   return res.status >= 400

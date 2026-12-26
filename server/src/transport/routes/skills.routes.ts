@@ -12,6 +12,7 @@ import {
   type RawSkill,
 } from "../mappers/plugins";
 import * as O from "../org";
+import * as S from "../schemas";
 import { replaceEmptyTeamGrants } from "./apps.routes";
 
 const r1 = O.tagOp("Skills");
@@ -30,18 +31,21 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
 
   return O.orgFactory
     .createApp()
-    .get("/skills", r1("listSkills"), async (c) => {
-      if (!appsSvc) return c.json({ skills: [], nextCursor: null }, 200);
-      const plugins = await appsSvc.readPlugins(c.var.actor);
-      return c.json(
-        {
-          skills: (plugins.skills as RawSkill[]).map((s) => mapSkill(s, c)),
-          nextCursor: null,
-        },
-        200,
-      );
-    })
-    .get("/skills/:skillId", r1("getSkill"), async (c) => {
+    .get(
+      "/skills",
+      r1.list("listSkills", "skills", S.skillSchema),
+      async (c) => {
+        if (!appsSvc)
+          return O.page(c, "skills", [] as ReturnType<typeof mapSkill>[]);
+        const plugins = await appsSvc.readPlugins(c.var.actor);
+        return O.page(
+          c,
+          "skills",
+          (plugins.skills as RawSkill[]).map((s) => mapSkill(s, c)),
+        );
+      },
+    )
+    .get("/skills/:skillId", r1("getSkill", S.skillSchema), async (c) => {
       const slug = c.req.param("skillId");
       const plugins = appsSvc ? await appsSvc.readPlugins(c.var.actor) : null;
       const found = (plugins?.skills as RawSkill[] | undefined)?.find(
@@ -56,40 +60,44 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
             "skill_not_found",
           );
     })
-    .put("/skills/:skillId", r1("replaceSkill"), async (c) => {
-      if (!skillsSvc) return appsUnconfigured(c);
-      const slug = c.req.param("skillId");
-      const body = (await O.readJsonObject(c)) ?? {};
-      const outcome = await skillsSvc.upsertSkill(c.var.actor, slug, {
-        title: body.title,
-        summary: body.summary ?? "",
-        instructions: body.instructions,
-        tools: body.tools ?? [],
-        global: body.forEveryone === true,
-      });
-      if (!outcome.ok) return outcomeError(c, outcome);
-      const saved = (outcome.data.skills as RawSkill[]).find(
-        (s) => s.slug === slug,
-      );
-      return c.json(
-        mapSkill(
-          saved ?? {
-            id: slug,
-            slug,
-            ownerUserId: body.forEveryone === true ? null : c.var.actor.id,
-            title: String(body.title ?? "").trim(),
-            summary: typeof body.summary === "string" ? body.summary : "",
-            instructions: String(body.instructions ?? "").trim(),
-            origin: "custom",
-            installedBy: null,
-            grantedTo: [],
-            tools: Array.isArray(body.tools) ? (body.tools as string[]) : [],
-          },
-          c,
-        ),
-        200,
-      );
-    })
+    .put(
+      "/skills/:skillId",
+      r1("replaceSkill", S.replaceSkillInputSchema, S.skillSchema),
+      async (c) => {
+        if (!skillsSvc) return appsUnconfigured(c);
+        const slug = c.req.param("skillId");
+        const body = (await O.readJsonObject(c)) ?? {};
+        const outcome = await skillsSvc.upsertSkill(c.var.actor, slug, {
+          title: body.title,
+          summary: body.summary ?? "",
+          instructions: body.instructions,
+          tools: body.tools ?? [],
+          global: body.forEveryone === true,
+        });
+        if (!outcome.ok) return outcomeError(c, outcome);
+        const saved = (outcome.data.skills as RawSkill[]).find(
+          (s) => s.slug === slug,
+        );
+        return c.json(
+          mapSkill(
+            saved ?? {
+              id: slug,
+              slug,
+              ownerUserId: body.forEveryone === true ? null : c.var.actor.id,
+              title: String(body.title ?? "").trim(),
+              summary: typeof body.summary === "string" ? body.summary : "",
+              instructions: String(body.instructions ?? "").trim(),
+              origin: "custom",
+              installedBy: null,
+              grantedTo: [],
+              tools: Array.isArray(body.tools) ? (body.tools as string[]) : [],
+            },
+            c,
+          ),
+          200,
+        );
+      },
+    )
     .delete("/skills/:skillId", r1("deleteSkill", 204), async (c) => {
       if (!skillsSvc) return appsUnconfigured(c);
       const outcome = await skillsSvc.deleteSkill(
@@ -100,13 +108,13 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
     })
     .get(
       "/skills/:skillId/team-grants",
-      r1("getSkillTeamGrants"),
+      r1("getSkillTeamGrants", S.teamsListSchema),
       O.adminOnly("Only an admin can read a skill's teams."),
-      (c) => c.json({ teams: [] }, 200),
+      (c) => c.json({ teams: [] as string[] }, 200),
     )
     .put(
       "/skills/:skillId/team-grants",
-      r1("replaceSkillTeamGrants"),
+      r1("replaceSkillTeamGrants", S.teamsListSchema, S.teamsListSchema),
       O.adminOnly("Only an admin can grant a skill to teams."),
       replaceEmptyTeamGrants,
     )
@@ -150,7 +158,20 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
                   perInstance: Boolean(e.perInstance),
                   oneStep: Boolean(e.oneStep),
                 }));
-        let directory: unknown[] = [];
+        const directory: Array<{
+          id: string;
+          source: "directory";
+          title: string;
+          summary: string;
+          appId: string | null;
+          logo: string | null;
+          categories: string[];
+          actionCount: number;
+          classifiedCount: number | null;
+          permissionCount: number | null;
+          scopedActionCount: number | null;
+          connectsWith: "sign-in" | "key" | "nothing";
+        }> = [];
         if (
           source !== "catalogue" &&
           isAdmin &&
@@ -166,31 +187,35 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
                 .map((s) => [brokeredToolkit(s.url), s.id] as const)
                 .filter(([tk]) => tk !== null),
             );
-            directory = outcome.data.apps
-              .map((app) => ({
-                id: `directory:${app.slug}`,
-                source: "directory" as const,
-                title: app.name,
-                summary: app.description ?? "",
-                appId: brokered.get(app.slug) ?? null,
-                logo: app.logo ?? null,
-                categories: app.categories ?? [],
-                actionCount: app.actionCount ?? 0,
-                classifiedCount: app.classifiedCount ?? null,
-                permissionCount: app.permissionCount ?? null,
-                scopedActionCount: app.scopedActionCount ?? null,
-                connectsWith:
-                  app.connection?.kind === "no-auth"
-                    ? ("nothing" as const)
-                    : app.connection?.kind === "fields"
-                      ? ("key" as const)
-                      : ("sign-in" as const),
-              }))
-              .sort(
-                (a, b) =>
-                  a.title.toLowerCase().localeCompare(b.title.toLowerCase()) ||
-                  a.id.localeCompare(b.id),
-              );
+            directory.push(
+              ...outcome.data.apps
+                .map((app) => ({
+                  id: `directory:${app.slug}`,
+                  source: "directory" as const,
+                  title: app.name,
+                  summary: app.description ?? "",
+                  appId: brokered.get(app.slug) ?? null,
+                  logo: app.logo ?? null,
+                  categories: app.categories ?? [],
+                  actionCount: app.actionCount ?? 0,
+                  classifiedCount: app.classifiedCount ?? null,
+                  permissionCount: app.permissionCount ?? null,
+                  scopedActionCount: app.scopedActionCount ?? null,
+                  connectsWith:
+                    app.connection?.kind === "no-auth"
+                      ? ("nothing" as const)
+                      : app.connection?.kind === "fields"
+                        ? ("key" as const)
+                        : ("sign-in" as const),
+                }))
+                .sort(
+                  (a, b) =>
+                    a.title
+                      .toLowerCase()
+                      .localeCompare(b.title.toLowerCase()) ||
+                    a.id.localeCompare(b.id),
+                ),
+            );
           }
         } else if (source === "directory") {
           return O.notAvailable(
@@ -200,10 +225,7 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
             503,
           );
         }
-        return c.json(
-          { entries: [...catalogue, ...directory], nextCursor: null },
-          200,
-        );
+        return O.page(c, "entries", [...catalogue, ...directory]);
       },
     )
     .get("/app-setup", r2("getAppSetup"), async (c) => {
@@ -226,26 +248,24 @@ export function createSkillsRoutes(deps: PluginTransportDeps) {
       );
     })
     .get("/shortened-tool-names", r2("getShortenedToolNames"), (c) =>
-      c.json({ names: {} }, 200),
+      c.json({ names: {} as Record<string, string> }, 200),
     )
     .get(
       "/people/:personId/giveable-apps",
       r2("listGiveableApps"),
       O.selfOnlyMw,
       async (c) => {
-        if (!accessSvc) return c.json({ apps: [], nextCursor: null }, 200);
+        if (!accessSvc) return O.page(c, "apps", []);
         const rows = await accessSvc.listGiveableApps(c.var.actor);
-        return c.json(
-          {
-            apps: rows.map((a) => ({
-              id: a.key,
-              title: a.displayName,
-              logo: a.logo ?? null,
-              account: a.account,
-            })),
-            nextCursor: null,
-          },
-          200,
+        return O.page(
+          c,
+          "apps",
+          rows.map((a) => ({
+            id: a.key,
+            title: a.displayName,
+            logo: a.logo ?? null,
+            account: a.account,
+          })),
         );
       },
     );

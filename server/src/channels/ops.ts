@@ -31,27 +31,21 @@ export async function listChannelsOp(
       nextCursor: string | null;
     }>
 > {
-  const page = useSearch
-    ? (() => {
-        const parsed = parseChannelSearchParams(searchParams);
-        return parsed.ok
-          ? store.search(actor, parsed.value)
-          : ({ error: parsed.error } as const);
-      })()
-    : (() => {
-        const parsed = parsePageLimit(
-          searchParams.get("limit"),
-          MAX_CHANNEL_PAGE,
-        );
-        if (!parsed.ok) return { error: parsed.error } as const;
-        const cursor = searchParams.get("cursor");
-        return store.list(actor, {
-          ...(cursor ? { cursor } : {}),
-          ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
-        });
-      })();
-  if ("error" in page) return { ok: false, error: page.error };
-  const resolved = await page;
+  let pagePromise: ReturnType<ChannelStore["list"]>;
+  if (useSearch) {
+    const parsed = parseChannelSearchParams(searchParams);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    pagePromise = store.search(actor, parsed.value);
+  } else {
+    const parsed = parsePageLimit(searchParams.get("limit"), MAX_CHANNEL_PAGE);
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const cursor = searchParams.get("cursor");
+    pagePromise = store.list(actor, {
+      ...(cursor ? { cursor } : {}),
+      ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+    });
+  }
+  const resolved = await pagePromise;
   const work = await store.workIn(actor, resolved.channels);
   return {
     ok: true,
@@ -87,7 +81,7 @@ export async function createChannelOp(
     preferences &&
     channel.agentIds.length === 1 &&
     isStarterTourAgent(channel.agentIds[0] ?? "")
-  ) {
+  )
     await preferences.claimStarterTour(actor.id, channel.id).catch((error) => {
       console.error(
         JSON.stringify({
@@ -97,7 +91,6 @@ export async function createChannelOp(
         }),
       );
     });
-  }
   return { ok: true, data: channelDto(channel) };
 }
 
@@ -123,23 +116,20 @@ export async function patchChannelOp(
 ): Promise<
   ChannelOpError | ChannelOpOk<{ summary?: string | null; pinned?: boolean }>
 > {
-  if (!body) return { ok: false, error: "Send title or pinned to update." };
-  const hasTitle = body.title !== undefined || body.name !== undefined;
-  const hasPinned = body.pinned !== undefined;
-  if (!hasTitle && !hasPinned) {
+  const hasTitle = body?.title !== undefined || body?.name !== undefined;
+  const hasPinned = body?.pinned !== undefined;
+  if (!body || (!hasTitle && !hasPinned))
     return { ok: false, error: "Send title or pinned to update." };
-  }
   let parsedTitle: string | null | undefined;
   if (hasTitle) {
-    const parsed = parseTitleInput({
+    const p = parseTitleInput({
       title: body.title !== undefined ? body.title : body.name,
     });
-    if (!parsed.ok) return { ok: false, error: parsed.error };
-    parsedTitle = parsed.title;
+    if (!p.ok) return { ok: false, error: p.error };
+    parsedTitle = p.title;
   }
-  if (hasPinned && typeof body.pinned !== "boolean") {
+  if (hasPinned && typeof body.pinned !== "boolean")
     return { ok: false, error: "Pinned must be true or false." };
-  }
   const result: { summary?: string | null; pinned?: boolean } = {};
   if (hasTitle)
     result.summary = await store.rename(actor, channelId, parsedTitle ?? null);
@@ -158,7 +148,7 @@ export async function deleteChannelOp(
   auditStore?: AuditStore,
 ): Promise<void> {
   const deleted = await store.softDelete(actor, channelId, discardFailedStart);
-  if (deleted !== false && auditStore) {
+  if (deleted !== false && auditStore)
     await recordAuditEvent(auditStore, {
       eventType: "channel.deleted",
       targetType: "channel",
@@ -175,5 +165,4 @@ export async function deleteChannelOp(
         }),
       );
     });
-  }
 }

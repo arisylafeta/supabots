@@ -1,19 +1,26 @@
-import type { AuditStore } from "../../audit/sink";
+import type { z } from "zod";
 import {
   classifyRoutineError,
   parseCreateRoutineBody,
   type RefusalRoute,
   startRoutineManualRunOp,
 } from "../../routines/ops";
-import type { RoutineRunner } from "../../routines/runner";
 import type { RoutineStore, RoutineSummary } from "../../routines/store";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route1 = O.tagOp("Routines");
 
 const CRON_SHAPE = /^\S+(\s+\S+){4}$/;
 
-const mapSummary = (r: RoutineSummary) => ({
+type RoutineSummaryLike = Omit<
+  RoutineSummary,
+  "channelName" | "channelTitle" | "channelDeleted" | "lastRun"
+> &
+  Partial<RoutineSummary>;
+
+const mapSummary = (r: RoutineSummaryLike) => ({
   id: r.id,
   botId: r.agentId,
   schedule: r.schedule,
@@ -39,147 +46,162 @@ const mapSummary = (r: RoutineSummary) => ({
   createdAt: O.EPOCH_ISO,
 });
 
-function mapErr(c: O.OrgContext, error: unknown, route: RefusalRoute) {
-  const m = classifyRoutineError(error, route);
-  if (m) return O.problem(c, m.status, m.message);
-  throw error;
-}
-
-export interface RoutinesRouteDeps {
-  routineStore?: RoutineStore;
-  routineRunner?: RoutineRunner;
-  auditStore?: AuditStore;
-}
-
 /** Org-scoped Routines routes (8 chained routes). */
-export function createRoutinesRoutes(deps: RoutinesRouteDeps) {
+export function createRoutinesRoutes(deps: TransportDeps) {
   const { routineStore: store, routineRunner: runner, auditStore } = deps;
-  const unavail = (c: O.OrgContext) =>
-    O.notAvailable(c, "Routines aren't available on this deployment.");
 
   const withStore = async <R>(
     c: O.OrgContext,
     route: RefusalRoute,
     fn: (s: RoutineStore) => Promise<R>,
   ) => {
-    if (!store) return unavail(c);
+    if (!store)
+      return O.notAvailable(c, "Routines aren't available on this deployment.");
     try {
       return await fn(store);
     } catch (error) {
-      return mapErr(c, error, route);
+      const m = classifyRoutineError(error, route);
+      if (m) return O.problem(c, m.status, m.message);
+      throw error;
     }
   };
 
-  const toggle = (c: O.OrgContext, enabled: boolean) =>
-    withStore(c, "enable", async (s) => {
+  const withId = <R>(
+    c: O.OrgContext,
+    route: RefusalRoute,
+    fn: (s: RoutineStore, id: string) => Promise<R>,
+  ) =>
+    withStore(c, route, async (s) => {
       const id = c.req.param("routineId") ?? "";
-      if (!id.trim()) return O.problem(c, 400, "A routine id is required.");
+      return id.trim()
+        ? fn(s, id)
+        : O.badRequest(c, "A routine id is required.");
+    });
+
+  const toggle = (c: O.OrgContext, enabled: boolean) =>
+    withId(c, "enable", async (s, id) => {
       await s.setEnabled(c.var.actor.id, id, enabled);
       return c.json({ enabled }, 200);
     });
 
   return O.orgFactory
     .createApp()
-    .get("/routines", route1("listRoutines"), async (c) => {
-      if (!store) return c.json({ routines: [], nextCursor: null }, 200);
-      return c.json(
-        {
-          routines: (await store.listFor(c.var.actor.id)).map(mapSummary),
-          nextCursor: null,
-        },
-        200,
-      );
-    })
-    .post("/routines", route1("createRoutine", 201), (c) =>
-      withStore(c, "create", async (s) => {
-        const parsed = parseCreateRoutineBody(await O.readJsonObject(c), {
-          bot: "botId",
-          channel: "conversationId",
-        });
-        if (!parsed.ok) return O.problem(c, 400, parsed.error);
-        const v = parsed.value;
-        const created = await s.create({ ownerUserId: c.var.actor.id, ...v });
-        const summary = await s.listFor(c.var.actor.id).then(
-          (rows) => rows.find((row) => row.id === created.id),
-          () => undefined,
-        );
-        return c.json(
-          {
-            routine: summary
-              ? mapSummary(summary)
-              : {
+    .get(
+      "/routines",
+      route1.list("listRoutines", "routines", S.routineSchema),
+      async (c) =>
+        O.page(
+          c,
+          "routines",
+          store ? (await store.listFor(c.var.actor.id)).map(mapSummary) : [],
+        ),
+    )
+    .post(
+      "/routines",
+      route1(
+        "createRoutine",
+        201,
+        S.createRoutineInputSchema,
+        S.routineResponseSchema,
+      ),
+      (c) =>
+        withStore(c, "create", async (s) => {
+          const parsed = parseCreateRoutineBody(await O.readJsonObject(c), {
+            bot: "botId",
+            channel: "conversationId",
+          });
+          if (!parsed.ok) return O.badRequest(c, parsed.error);
+          const v = parsed.value;
+          const created = await s.create({ ownerUserId: c.var.actor.id, ...v });
+          const summary = await s.listFor(c.var.actor.id).then(
+            (rows) => rows.find((row) => row.id === created.id),
+            () => undefined,
+          );
+          const routine = summary
+            ? mapSummary(summary)
+            : {
+                ...mapSummary({
                   id: created.id,
-                  botId: v.agentId,
+                  agentId: v.agentId,
                   schedule: v.cron,
-                  cron: v.cron,
                   timezone: v.timezone ?? "UTC",
                   instruction: v.instruction,
                   title: v.title ?? null,
-                  conversation: {
-                    id: v.channelId,
-                    name: null,
-                    title: null,
-                    gone: false,
-                  },
+                  channelId: v.channelId,
                   enabled: true,
-                  nextRunAt: O.EPOCH_ISO,
-                  lastRun: null,
+                  nextRunAt: new Date(0),
                   goalId: v.goalId ?? null,
-                  createdAt: O.EPOCH_ISO,
-                },
-          },
-          201,
-        );
-      }),
+                }),
+                cron: v.cron,
+              };
+          return c.json({ routine }, 201);
+        }),
     )
-    .patch("/routines/:routineId", route1("updateRoutine"), (c) =>
-      O.notAvailable(
-        c,
-        "Changing a routine here isn't available yet. Ask its Bot to change it.",
-        "routine_update_unavailable",
+    .patch(
+      "/routines/:routineId",
+      route1(
+        "updateRoutine",
+        S.updateRoutineInputSchema,
+        S.routineResponseSchema,
       ),
+      (c) =>
+        O.notAvailable(
+          c,
+          "Changing a routine here isn't available yet. Ask its Bot to change it.",
+          "routine_update_unavailable",
+        ),
     )
     .delete("/routines/:routineId", route1("deleteRoutine", 204), (c) =>
-      withStore(c, "delete", async (s) => {
-        const id = c.req.param("routineId") ?? "";
-        if (!id.trim()) return O.problem(c, 400, "A routine id is required.");
+      withId(c, "delete", async (s, id) => {
         await s.remove(c.var.actor.id, id);
         return c.body(null, 204);
       }),
     )
-    .post("/routines/:routineId/pause", route1("pauseRoutine"), (c) =>
-      toggle(c, false),
+    .post(
+      "/routines/:routineId/pause",
+      route1("pauseRoutine", S.enabledSchema),
+      (c) => toggle(c, false),
     )
-    .post("/routines/:routineId/resume", route1("resumeRoutine"), (c) =>
-      toggle(c, true),
+    .post(
+      "/routines/:routineId/resume",
+      route1("resumeRoutine", S.enabledSchema),
+      (c) => toggle(c, true),
     )
-    .post("/routines/:routineId/run", route1("runRoutine", 202), (c) =>
-      !store || !runner
-        ? O.notAvailable(c, "Run now isn't available on this deployment.")
-        : withStore(c, "run", async (s) =>
-            c.json(
-              await startRoutineManualRunOp(
-                s,
-                runner,
-                c.var.actor.id,
-                c.req.param("routineId") ?? "",
-                auditStore,
+    .post(
+      "/routines/:routineId/run",
+      route1("runRoutine", { status: 202, res: S.runRoutineResSchema }),
+      (c) =>
+        !store || !runner
+          ? O.notAvailable(c, "Run now isn't available on this deployment.")
+          : withStore(c, "run", async (s) =>
+              c.json(
+                await startRoutineManualRunOp(
+                  s,
+                  runner,
+                  c.var.actor.id,
+                  c.req.param("routineId") ?? "",
+                  auditStore,
+                ),
+                202,
               ),
-              202,
             ),
-          ),
     )
-    .get("/routines/:routineId/runs", route1("listRoutineRuns"), (c) =>
-      !store
-        ? c.json({ runs: [], nextCursor: null }, 200)
-        : withStore(c, "runs", async (s) => {
-            const runs = await s.listRuns(
-              c.var.actor.id,
-              c.req.param("routineId") ?? "",
-            );
-            return c.json(
-              {
-                runs: runs.map((run) => ({
+    .get(
+      "/routines/:routineId/runs",
+      route1.list("listRoutineRuns", "runs", S.routineRunSchema),
+      (c) =>
+        !store
+          ? O.page(c, "runs", [] as z.infer<typeof S.routineRunSchema>[])
+          : withStore(c, "runs", async (s) =>
+              O.page(
+                c,
+                "runs",
+                (
+                  await s.listRuns(
+                    c.var.actor.id,
+                    c.req.param("routineId") ?? "",
+                  )
+                ).map((run) => ({
                   id: run.id,
                   status: run.status ?? "running",
                   startedAt: O.toIsoString(run.startedAt) ?? O.EPOCH_ISO,
@@ -187,11 +209,8 @@ export function createRoutinesRoutes(deps: RoutinesRouteDeps) {
                   error: run.error ?? null,
                   source: run.source ?? "schedule",
                 })),
-                nextCursor: null,
-              },
-              200,
-            );
-          }),
+              ),
+            ),
     );
 }
 

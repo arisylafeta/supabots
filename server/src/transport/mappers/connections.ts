@@ -22,6 +22,8 @@ export type RawConnectionRow = {
   canAddAccount?: boolean;
 };
 
+const isRec = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === "object" && !Array.isArray(v));
 export const isSharedHolder = (r: RawConnectionRow) =>
   r.holder === "shared" || r.holder === "deployment";
 
@@ -75,9 +77,6 @@ export const mapSharedConnection = (appId: string, r?: RawConnectionRow) =>
           (typeof r.displayName === "string" ? r.displayName : null),
         check: mapConnectionCheck(r),
       };
-
-const isRec = (v: unknown): v is Record<string, unknown> =>
-  Boolean(v && typeof v === "object" && !Array.isArray(v));
 
 export function mapConnectStartPayload(raw: Record<string, unknown> | null) {
   if (!isRec(raw)) return raw;
@@ -167,6 +166,6 @@ export function mapActionAuthorizations(raw: Record<string, unknown> | null) {
 
 export type ConnectionTransportDeps = PluginTransportDeps;
 export const buildConnectionService = (deps: ConnectionTransportDeps) => {
-  const directDeps = buildDirectPluginDeps(deps);
-  return directDeps ? createDirectPluginConnectionsService(directDeps) : null;
+  const d = buildDirectPluginDeps(deps);
+  return d ? createDirectPluginConnectionsService(d) : null;
 };

@@ -38,16 +38,12 @@ export function createConnectionsRoutes(deps: ConnectionTransportDeps) {
       async (c) => {
         const refused = O.selfOnly(c);
         if (refused) return refused;
-        if (!svc) return c.json({ connections: [], nextCursor: null }, 200);
+        if (!svc) return O.page(c, "connections", []);
         const rows = (await svc.listAll(c.var.actor)) as RawConnectionRow[];
-        return c.json(
-          {
-            connections: rows
-              .filter((row) => !isSharedHolder(row))
-              .map(mapPersonConnection),
-            nextCursor: null,
-          },
-          200,
+        return O.page(
+          c,
+          "connections",
+          rows.filter((row) => !isSharedHolder(row)).map(mapPersonConnection),
         );
       },
     )
@@ -65,12 +61,7 @@ export function createConnectionsRoutes(deps: ConnectionTransportDeps) {
           (r) => !isSharedHolder(r) && r.serverId === appId,
         );
         if (!found) {
-          return O.problem(
-            c,
-            404,
-            "Connection not found.",
-            "connection_not_found",
-          );
+          return O.notFound(c, "Connection not found.", "connection_not_found");
         }
         return c.json(mapPersonConnection(found), 200);
       },
@@ -141,7 +132,7 @@ export function createConnectionsRoutes(deps: ConnectionTransportDeps) {
       async (c) => {
         const refused = O.selfOnly(c);
         if (refused) return refused;
-        if (!svc) return c.json({ accounts: [], nextCursor: null }, 200);
+        if (!svc) return O.page(c, "accounts", []);
         return O.forwardJson(
           c,
           await svc.listAccounts(c, c.req.param("appId")),

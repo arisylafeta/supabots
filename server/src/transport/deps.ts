@@ -1,16 +1,10 @@
 import type { MiddlewareHandler } from "hono";
-import type { ActionCardRouteDeps } from "../action-cards/routes";
-import type { ResolvedBotAvatar } from "../agents/avatar-png";
 import type { BotLifecycleServices } from "../agents/lifecycle-routes";
 import type { AgentProfileStore } from "../agents/profile-store";
-import type { RuleVocabulary } from "../approvals/rule-vocabulary";
 import type { ApprovalService } from "../approvals/service";
-import type { ArtifactEventHub, ArtifactStore } from "../artifacts";
 import type { AuditReader, AuditStore } from "../audit";
-import type { AppVariables, AuthService, RoleRepository } from "../auth/guards";
+import type { AppVariables, AuthService } from "../auth/guards";
 import type { IdentityProviderStore } from "../auth/identity-provider-store";
-import type { BackgroundAgentRouteDeps } from "../background-agents";
-import type { BotDockRouteDeps } from "../bot-dock";
 import type { BotBrowserRouteDeps } from "../browser/bot-browser";
 import type { BrowserRouteDeps } from "../browser/routes";
 import type { AttachmentService } from "../channels/attachment-service";
@@ -50,7 +44,6 @@ import type { ResponsibilityStore } from "../responsibilities/types";
 import type { RoutineStore } from "../routines/routes";
 import type { RoutineRunner } from "../routines/runner";
 import type { IntentRouter } from "../routing/classify";
-import type { ModelCompleter } from "../routing/model";
 import type { SetupSources } from "../setup/checklist";
 import type { TaskRunner } from "../tasks/runner";
 import type { TaskStore } from "../tasks/store";
@@ -59,10 +52,7 @@ import type { UserInstructionsStore } from "../user-instructions";
 import type { UserPreferencesStore } from "../user-preferences";
 import type { VoiceSessionServices } from "../voice/session-routes";
 
-/**
- * Layer 3 Transport Dependencies — ZERO `db/` or `drizzle-orm` imports.
- * All `/api/v2` chained domain routers call these Layer 2 services directly in-process.
- */
+/** Layer 3 Transport Dependencies — ZERO `db/` or `drizzle-orm` imports. */
 export interface TransportCoworkerDeps {
   readonly approvals?: ApprovalService;
   readonly recorder?: RecorderExtensionDeps;
@@ -107,33 +97,12 @@ export interface TransportCoworkerDeps {
   readonly setup?: SetupSources;
   readonly models?: ModelCatalogueReader;
   readonly modelChoices?: ModelChoices;
-  readonly boundaryWriter?: ModelCompleter;
-  readonly approvalRules?: {
-    readonly vocabulary: () => Promise<RuleVocabulary>;
-  };
-  readonly artifacts?: {
-    readonly store: ArtifactStore;
-    readonly events: ArtifactEventHub;
-  };
-  readonly actionCards?: Omit<ActionCardRouteDeps, "requireUser">;
-  readonly botAvatar?: {
-    readonly resolveAvatar: (
-      botId: string,
-    ) => Promise<ResolvedBotAvatar | null>;
-    readonly resolveAvatarSeed?: (botId: string) => Promise<string | null>;
-  };
-  readonly botDock?: Omit<BotDockRouteDeps, "requireUser">;
-  readonly backgroundAgents?: Omit<
-    BackgroundAgentRouteDeps,
-    "requireUser" | "enabled"
-  >;
 }
 
 export interface TransportDeps {
   readonly config: DeploymentConfig;
   readonly requireUser: MiddlewareHandler<{ Variables: AppVariables }>;
   readonly auth?: AuthService;
-  readonly roleRepository?: RoleRepository;
   readonly auditReader?: AuditReader;
   readonly auditStore?: AuditStore;
   readonly credentialService?: CredentialAdminService;

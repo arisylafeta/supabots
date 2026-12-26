@@ -2,7 +2,6 @@ import {
   ActionRefusedError,
   NavigationRefusedError,
 } from "../../computer/gateway";
-import type { PageFrameStore } from "../../computer/page-frames";
 import { actorOf, seatOf } from "../../computer/route-context";
 import {
   computerActionOps,
@@ -10,20 +9,14 @@ import {
   validateHumanInput,
 } from "../../computer/routes-actions";
 import { computerControlOps } from "../../computer/routes-control";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
-import {
-  type ComputerBaseDeps,
-  createComputerGuard,
-} from "./computers-fleet.routes";
+import { createComputerGuard } from "./computers-fleet.routes";
 
 const route = O.tagOp("Computers");
 
-export interface ComputersActionsRouteDeps extends ComputerBaseDeps {
-  pageFrames?: PageFrameStore;
-}
-
 /** Org-scoped Computer Human Input & Browser Interaction routes (8 chained routes). */
-export function createComputersActionsRoutes(deps: ComputersActionsRouteDeps) {
+export function createComputersActionsRoutes(deps: TransportDeps) {
   const { pageFrames } = deps;
   const { gateway, noComputer, compErr, guardBot, runAct } =
     createComputerGuard(deps);
@@ -48,7 +41,7 @@ export function createComputersActionsRoutes(deps: ComputersActionsRouteDeps) {
           c.req.param("kind"),
           await O.readJsonObject(c),
         );
-        if (!parsed.ok) return O.problem(c, 400, parsed.error);
+        if (!parsed.ok) return O.badRequest(c, parsed.error);
         try {
           return c.json(
             await gateway.humanInput(await seatOf(gateway, c), parsed.input),
@@ -82,7 +75,7 @@ export function createComputersActionsRoutes(deps: ComputersActionsRouteDeps) {
         if (denied) return denied;
         const body = await O.readJsonObject(c);
         if (typeof body?.url !== "string" || !body.url.trim())
-          return O.problem(c, 400, "A web address is required.");
+          return O.badRequest(c, "A web address is required.");
         const toolCallId =
           typeof body.toolCallId === "string" ? body.toolCallId : "";
         try {

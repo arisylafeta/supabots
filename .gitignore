@@ -57,8 +57,10 @@ venv/
 # The Recorder extension's signing key never enters the repository (Decision 9).
 extension/**/*.pem
 
-# The folder scripts/start.sh mounts into the server's container for a model sign-in file.
+# The folder scripts/start.sh mounts into the server's container for a model sign-in file,
+# and the loopback dev state directory minted by 0-env boot.
 .openbot/
+.supabots/
 
 # Local agent personas and sprint prompts (untracked; keep repo-level reviewers tracked)
 .agents/

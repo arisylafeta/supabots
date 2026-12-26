@@ -17,21 +17,16 @@ import type {
 } from "./types";
 
 const BASE = "/api/background-agents";
-const MUTATION_HEADERS: Record<string, string> = {
-  [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE,
-};
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const HEADERS = { [CHAT_CSRF_HEADER]: CHAT_CSRF_VALUE };
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
 const enc = encodeURIComponent;
+const str = (o: Record<string, unknown>, k: string) =>
+  typeof o[k] === "string" ? o[k] : undefined;
 
-async function readError(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: unknown;
-  } | null;
-  return typeof body?.error === "string" ? body.error : fallback;
+async function readErr(res: Response, fallback: string): Promise<string> {
+  const b = (await res.json().catch(() => null)) as { error?: unknown } | null;
+  return typeof b?.error === "string" ? b.error : fallback;
 }
 
 async function tryJson(
@@ -39,51 +34,33 @@ async function tryJson(
   fallback: string,
   init?: Parameters<typeof tryClient>[1],
 ): Promise<{ missing: true } | { missing: false; data: unknown }> {
-  const response = await tryClient(url, init);
-  if (response.status === 404) return { missing: true };
-  if (!response.ok) throw new Error(await readError(response, fallback));
-  return { missing: false, data: await response.json().catch(() => null) };
+  const res = await tryClient(url, init);
+  if (res.status === 404) return { missing: true };
+  if (!res.ok) throw new Error(await readErr(res, fallback));
+  return { missing: false, data: await res.json().catch(() => null) };
 }
 
-function isProbeResult(v: unknown): v is DriverProbeResult {
-  return isObject(v) && typeof v.ok === "boolean";
+async function tryArr<T>(
+  url: string,
+  key: string,
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<T[]> {
+  const res = await tryJson(url, fallback, { signal });
+  return !res.missing && isObj(res.data) && Array.isArray(res.data[key])
+    ? (res.data[key] as T[])
+    : [];
 }
 
-function unwrapProbe(raw: unknown): DriverProbeResult {
-  if (isObject(raw) && isProbeResult(raw.probe)) return raw.probe;
-  if (isProbeResult(raw)) return raw;
-  return { ok: false, status: "error", error: "Unexpected probe response." };
-}
+const isProbe = (v: unknown): v is DriverProbeResult =>
+  isObj(v) && typeof v.ok === "boolean";
 
-export async function listBackgroundAgents(
-  options: {
-    includeCatalog?: boolean;
-    includeDetected?: boolean;
-    signal?: AbortSignal;
-  } = {},
-): Promise<BackgroundAgentsListResponse> {
-  const includes = [
-    ...(options.includeCatalog ? ["catalog"] : []),
-    ...(options.includeDetected ? ["detected"] : []),
-  ];
-  const res = await tryJson(
-    `${BASE}${includes.length ? `?include=${includes.join(",")}` : ""}`,
-    "Couldn't load your Background Agents.",
-    { signal: options.signal },
-  );
-  if (res.missing || !isObject(res.data))
-    return { agents: [], catalog: [], detected: [] };
-  const raw = res.data;
-  return {
-    agents: Array.isArray(raw.agents) ? (raw.agents as BackgroundAgent[]) : [],
-    catalog: Array.isArray(raw.catalog)
-      ? (raw.catalog as BackgroundAgentsListResponse["catalog"])
-      : undefined,
-    detected: Array.isArray(raw.detected)
-      ? (raw.detected as DetectedLocalAgent[])
-      : undefined,
-  };
-}
+const unwrapProbe = (raw: unknown): DriverProbeResult =>
+  isObj(raw) && isProbe(raw.probe)
+    ? raw.probe
+    : isProbe(raw)
+      ? raw
+      : { ok: false, status: "error", error: "Unexpected probe response." };
 
 const mutate = (
   method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -93,7 +70,7 @@ const mutate = (
 ) =>
   client(path, {
     method,
-    headers: MUTATION_HEADERS,
+    headers: HEADERS,
     ...(body !== undefined ? { body } : {}),
     fallback,
   });
@@ -110,6 +87,36 @@ const mutateJson = async <T>(
     defaultVal === undefined ? res.json() : res.json().catch(() => defaultVal)
   ) as Promise<T>;
 };
+
+export async function listBackgroundAgents(
+  options: {
+    includeCatalog?: boolean;
+    includeDetected?: boolean;
+    signal?: AbortSignal;
+  } = {},
+): Promise<BackgroundAgentsListResponse> {
+  const inc = [
+    options.includeCatalog && "catalog",
+    options.includeDetected && "detected",
+  ].filter(Boolean);
+  const res = await tryJson(
+    `${BASE}${inc.length ? `?include=${inc.join(",")}` : ""}`,
+    "Couldn't load your Background Agents.",
+    { signal: options.signal },
+  );
+  if (res.missing || !isObj(res.data))
+    return { agents: [], catalog: [], detected: [] };
+  const raw = res.data;
+  return {
+    agents: Array.isArray(raw.agents) ? (raw.agents as BackgroundAgent[]) : [],
+    catalog: Array.isArray(raw.catalog)
+      ? (raw.catalog as BackgroundAgentsListResponse["catalog"])
+      : undefined,
+    detected: Array.isArray(raw.detected)
+      ? (raw.detected as DetectedLocalAgent[])
+      : undefined,
+  };
+}
 
 export async function createBackgroundAgent(
   input: CreateBackgroundAgentInput,
@@ -128,7 +135,7 @@ export const updateBackgroundAgent = (
 ): Promise<BackgroundAgent> =>
   client<BackgroundAgent>(`${BASE}/${enc(id)}`, "agent", {
     method: "PATCH",
-    headers: MUTATION_HEADERS,
+    headers: HEADERS,
     body: input,
     fallback: "Couldn't update that Background Agent.",
   });
@@ -149,24 +156,22 @@ export async function deleteBackgroundAgent(
 export async function probeBackgroundAgent(
   id: string,
 ): Promise<DriverProbeResult> {
-  const encodedId = enc(id);
-  const first = await tryClient(`${BASE}/${encodedId}/probe`, {
+  const e = enc(id);
+  const first = await tryClient(`${BASE}/${e}/probe`, {
     method: "POST",
-    headers: MUTATION_HEADERS,
+    headers: HEADERS,
   });
-  const finalResponse =
+  const res =
     first.status === 404
       ? await mutate(
           "POST",
-          `${BASE}/${encodedId}/test`,
+          `${BASE}/${e}/test`,
           "Couldn't test that Background Agent.",
         )
       : first;
-  if (!finalResponse.ok)
-    throw new Error(
-      await readError(finalResponse, "Couldn't test that Background Agent."),
-    );
-  return unwrapProbe(await finalResponse.json().catch(() => null));
+  if (!res.ok)
+    throw new Error(await readErr(res, "Couldn't test that Background Agent."));
+  return unwrapProbe(await res.json().catch(() => null));
 }
 
 export const probeDraftBackgroundAgent = async (
@@ -182,19 +187,13 @@ export const probeDraftBackgroundAgent = async (
     ),
   );
 
-export async function listAgentGrants(
-  id: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgentBotGrant[]> {
-  const res = await tryJson(
+export const listAgentGrants = (id: string, signal?: AbortSignal) =>
+  tryArr<BackgroundAgentBotGrant>(
     `${BASE}/${enc(id)}/grants`,
+    "grants",
     "Couldn't load Bot grants for that Background Agent.",
-    { signal },
+    signal,
   );
-  return !res.missing && isObject(res.data) && Array.isArray(res.data.grants)
-    ? (res.data.grants as BackgroundAgentBotGrant[])
-    : [];
-}
 
 export const grantBotBackgroundAgent = (
   backgroundAgentId: string,
@@ -221,19 +220,13 @@ export const revokeBotBackgroundAgent = (
     { revoked: true },
   );
 
-export async function listBotBackgroundAgents(
-  botId: string,
-  signal?: AbortSignal,
-): Promise<BackgroundAgent[]> {
-  const res = await tryJson(
+export const listBotBackgroundAgents = (botId: string, signal?: AbortSignal) =>
+  tryArr<BackgroundAgent>(
     `/api/bots/${enc(botId)}/background-agents`,
+    "agents",
     "Couldn't load Background Agents for this Bot.",
-    { signal },
+    signal,
   );
-  return !res.missing && isObject(res.data) && Array.isArray(res.data.agents)
-    ? (res.data.agents as BackgroundAgent[])
-    : [];
-}
 
 export interface RotateBackgroundAgentTokenResult {
   token?: string;
@@ -257,20 +250,19 @@ export async function rotateBackgroundAgentToken(
     input,
     null,
   );
-  if (!isObject(raw)) return {};
-  const str = (k: string) => (typeof raw[k] === "string" ? raw[k] : undefined);
-  const callbackToken = str("callbackToken");
-  const webhookSecret = str("webhookSecret");
-  const token = str("token") ?? callbackToken ?? webhookSecret;
-  const issuedAt = str("issuedAt");
+  if (!isObj(raw)) return {};
+  const callbackToken = str(raw, "callbackToken");
+  const webhookSecret = str(raw, "webhookSecret");
+  const token = str(raw, "token") ?? callbackToken ?? webhookSecret;
+  const issuedAt = str(raw, "issuedAt");
   const revoked = typeof raw.revoked === "boolean" ? raw.revoked : undefined;
-  return {
-    ...(token !== undefined ? { token } : {}),
-    ...(callbackToken !== undefined ? { callbackToken } : {}),
-    ...(webhookSecret !== undefined ? { webhookSecret } : {}),
-    ...(issuedAt !== undefined ? { issuedAt } : {}),
-    ...(revoked !== undefined ? { revoked } : {}),
-  };
+  const out: RotateBackgroundAgentTokenResult = {};
+  if (token !== undefined) out.token = token;
+  if (callbackToken !== undefined) out.callbackToken = callbackToken;
+  if (webhookSecret !== undefined) out.webhookSecret = webhookSecret;
+  if (issuedAt !== undefined) out.issuedAt = issuedAt;
+  if (revoked !== undefined) out.revoked = revoked;
+  return out;
 }
 
 export async function listBackgroundAgentRegistry(
@@ -281,7 +273,7 @@ export async function listBackgroundAgentRegistry(
     "Couldn't load the Background Agent registry.",
     { signal },
   );
-  if (res.missing || !isObject(res.data) || !Array.isArray(res.data.manifests))
+  if (res.missing || !isObj(res.data) || !Array.isArray(res.data.manifests))
     return { schemaVersion: 1, count: 0, manifests: [] };
   return {
     schemaVersion: 1,
@@ -312,48 +304,6 @@ type DetectedLocalResponse = {
   scannedAt?: string | null;
 };
 
-function normalizeDetectedLocalResponse(raw: unknown): DetectedLocalResponse {
-  if (!isObject(raw)) return { detected: [] };
-  const list = Array.isArray(raw.detected)
-    ? raw.detected
-    : Array.isArray(raw.binaries)
-      ? raw.binaries
-      : [];
-  const scope =
-    raw.scope === "local_host" || raw.scope === "desktop_only"
-      ? raw.scope
-      : undefined;
-  return {
-    detected: list as DetectedLocalAgent[],
-    ...(scope !== undefined ? { scope } : {}),
-    ...(typeof raw.cached === "boolean" ? { cached: raw.cached } : {}),
-    ...(typeof raw.scannedAt === "string" || raw.scannedAt === null
-      ? { scannedAt: raw.scannedAt }
-      : {}),
-  };
-}
-
-function normalizeSession(raw: BackgroundAgentSession): BackgroundAgentSession {
-  if (!isObject(raw)) return raw;
-  const rec = raw as Record<string, unknown>;
-  const agentName =
-    typeof rec.backgroundAgentName === "string" && rec.backgroundAgentName
-      ? rec.backgroundAgentName
-      : typeof rec.agentName === "string" && rec.agentName
-        ? rec.agentName
-        : "Background Agent";
-  const botId = typeof rec.botId === "string" ? rec.botId : "";
-  const botName =
-    typeof rec.botName === "string" && rec.botName ? rec.botName : botId;
-  const startedAt =
-    typeof rec.startedAt === "string" && rec.startedAt
-      ? rec.startedAt
-      : typeof rec.createdAt === "string"
-        ? rec.createdAt
-        : new Date().toISOString();
-  return { ...raw, backgroundAgentName: agentName, botName, startedAt };
-}
-
 async function fetchDetectedLocal(
   method: "GET" | "POST",
   fallback: string,
@@ -361,12 +311,23 @@ async function fetchDetectedLocal(
 ): Promise<DetectedLocalResponse> {
   const res = await tryJson(`${BASE}/detect-local`, fallback, {
     method,
-    ...(method === "POST" ? { headers: MUTATION_HEADERS } : {}),
+    ...(method === "POST" ? { headers: HEADERS } : {}),
     signal,
   });
-  return res.missing
-    ? { detected: [] }
-    : normalizeDetectedLocalResponse(res.data);
+  if (res.missing || !isObj(res.data)) return { detected: [] };
+  const raw = res.data;
+  const list = Array.isArray(raw.detected)
+    ? raw.detected
+    : Array.isArray(raw.binaries)
+      ? raw.binaries
+      : [];
+  const out: DetectedLocalResponse = { detected: list as DetectedLocalAgent[] };
+  if (raw.scope === "local_host" || raw.scope === "desktop_only")
+    out.scope = raw.scope;
+  if (typeof raw.cached === "boolean") out.cached = raw.cached;
+  if (typeof raw.scannedAt === "string" || raw.scannedAt === null)
+    out.scannedAt = raw.scannedAt;
+  return out;
 }
 
 export const getDetectedLocalBackgroundAgents = (signal?: AbortSignal) =>
@@ -383,10 +344,23 @@ export const detectLocalBackgroundAgents = (signal?: AbortSignal) =>
     signal,
   );
 
-const EMPTY_SESSIONS: BackgroundAgentSessionsResponse = {
-  sessions: [],
-  counts: { needsDecision: 0, running: 0, completed: 0, total: 0 },
-};
+function normalizeSession(raw: BackgroundAgentSession): BackgroundAgentSession {
+  if (!isObj(raw)) return raw;
+  const rec: Record<string, unknown> = { ...raw };
+  const botId = str(rec, "botId") ?? "";
+  return {
+    ...raw,
+    backgroundAgentName:
+      str(rec, "backgroundAgentName") ||
+      str(rec, "agentName") ||
+      "Background Agent",
+    botName: str(rec, "botName") || botId,
+    startedAt:
+      str(rec, "startedAt") ||
+      str(rec, "createdAt") ||
+      new Date().toISOString(),
+  };
+}
 
 export async function listBackgroundAgentSessions(
   options: {
@@ -397,25 +371,25 @@ export async function listBackgroundAgentSessions(
     signal?: AbortSignal;
   } = {},
 ): Promise<BackgroundAgentSessionsResponse> {
-  const params = new URLSearchParams(
-    Object.entries({
-      botId: options.botId,
-      backgroundAgentId: options.backgroundAgentId,
-      status: options.status,
-      limit: options.limit !== undefined ? String(options.limit) : undefined,
-    }).filter((e): e is [string, string] => Boolean(e[1])),
-  ).toString();
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(options))
+    if (k !== "signal" && v !== undefined && v !== "") params.set(k, String(v));
+  const qs = params.toString();
   const res = await tryJson(
-    `${BASE}/sessions${params ? `?${params}` : ""}`,
+    `${BASE}/sessions${qs ? `?${qs}` : ""}`,
     "Couldn't load Background Agent runs.",
     { signal: options.signal },
   );
-  if (res.missing || !isObject(res.data)) return EMPTY_SESSIONS;
+  if (res.missing || !isObj(res.data))
+    return {
+      sessions: [],
+      counts: { needsDecision: 0, running: 0, completed: 0, total: 0 },
+    };
   return {
     sessions: Array.isArray(res.data.sessions)
       ? (res.data.sessions as BackgroundAgentSession[]).map(normalizeSession)
       : [],
-    counts: isObject(res.data.counts)
+    counts: isObj(res.data.counts)
       ? (res.data.counts as BackgroundAgentSessionsResponse["counts"])
       : undefined,
   };

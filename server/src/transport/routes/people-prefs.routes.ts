@@ -6,6 +6,21 @@ import * as O from "../org";
 
 const route = O.tagOp("People");
 const INSTRUCTIONS_LIMIT = 4000;
+const onboardingRes = z.object({
+  onboarding: z
+    .object({ step: z.number(), completedAt: z.string().nullable() })
+    .nullable(),
+});
+const advanceOnboardingReq = z.object({ step: z.number().int().min(0) });
+const instructionsSchema = z.object({ instructions: z.string() });
+const preferencesRes = z.object({
+  messageListEmphasis: z.enum(["agent", "thread"]).optional(),
+  selfHostBannerDismissed: z.boolean().optional(),
+  narration: z.enum(["on", "off"]).optional(),
+  skin: z.enum(SKIN_IDS).optional(),
+  proactive: z.enum(["on", "off"]).optional(),
+  dismissedNotices: z.array(z.string()).optional(),
+});
 
 const preferencesPatchSchema = z
   .strictObject({
@@ -51,7 +66,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     .createApp()
     .post(
       "/people/:personId/onboarding/advance",
-      route("advanceOnboarding"),
+      route("advanceOnboarding", advanceOnboardingReq, onboardingRes),
       O.selfOnlyMw,
       async (c) => {
         if (!onboardingStore)
@@ -63,9 +78,8 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
           step < 0 ||
           step > 2_147_483_647
         ) {
-          return O.problem(
+          return O.badRequest(
             c,
-            400,
             "Send the step to move to, or completed: true.",
           );
         }
@@ -78,7 +92,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     )
     .post(
       "/people/:personId/onboarding/complete",
-      route("completeOnboarding"),
+      route("completeOnboarding", onboardingRes),
       O.selfOnlyMw,
       async (c) => {
         if (!onboardingStore)
@@ -92,7 +106,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     )
     .get(
       "/people/:personId/instructions",
-      route("getStandingInstructions"),
+      route("getStandingInstructions", instructionsSchema),
       O.selfOnlyMw,
       async (c) => {
         if (!userInstructions)
@@ -105,14 +119,18 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     )
     .patch(
       "/people/:personId/instructions",
-      route("updateStandingInstructions"),
+      route(
+        "updateStandingInstructions",
+        instructionsSchema,
+        instructionsSchema,
+      ),
       O.selfOnlyMw,
       async (c) => {
         if (!userInstructions)
           return O.problem(c, 503, "Standing instructions are not available.");
         const body = await O.readJsonObject(c);
         if (typeof body?.instructions !== "string") {
-          return O.problem(c, 400, "Send the instructions to save.");
+          return O.badRequest(c, "Send the instructions to save.");
         }
         let saved: string;
         try {
@@ -122,7 +140,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
           );
         } catch (error) {
           if (O.isNamedError(error, "InstructionsTooLongError"))
-            return O.problem(c, 400, error.message);
+            return O.badRequest(c, error.message);
           throw error;
         }
         if (auditStore) {
@@ -144,7 +162,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     )
     .get(
       "/people/:personId/preferences",
-      route("getPreferences"),
+      route("getPreferences", preferencesRes),
       O.selfOnlyMw,
       async (c) => {
         if (!userPreferences)
@@ -154,7 +172,7 @@ export function createPeoplePrefsRoutes(deps: PeoplePrefsRouteDeps) {
     )
     .patch(
       "/people/:personId/preferences",
-      route("updatePreferences"),
+      route("updatePreferences", preferencesPatchSchema, preferencesRes),
       O.selfOnlyMw,
       async (c) => {
         if (!userPreferences)

@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { readEnterpriseProactiveUsage } from "../../admin/enterprise-service";
-import type { ProactiveEngine } from "../../proactive/engine";
 import { lastRunOf } from "../../proactive/routes";
-import type { ProactiveStore } from "../../proactive/store";
 import {
   ProactiveConflictError,
   ProactiveNotFoundError,
   ProactiveRefusedError,
+  type ProactiveSetting,
   type ProactiveSuggestion,
 } from "../../proactive/types";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
 
 const route = O.tagOp("Check-ins");
@@ -26,21 +26,21 @@ const RENAME: Record<string, string> = {
   conversationId: "channelId",
 };
 
-const toCheckIn = (row: object, lastRun?: unknown) => {
-  const {
+const toCheckIn = (
+  {
     agentId,
     channelId,
     ownerUserId: _o,
     threadId: _t,
     ...rest
-  } = row as Record<string, unknown>;
-  return {
-    ...rest,
-    botId: agentId,
-    conversationId: channelId,
-    lastRun: lastRun ?? null,
-  };
-};
+  }: ProactiveSetting,
+  lastRun: ReturnType<typeof lastRunOf> = null,
+) => ({
+  ...rest,
+  botId: agentId,
+  conversationId: channelId,
+  lastRun,
+});
 const toItem = ({
   agentId,
   settingId,
@@ -55,19 +55,15 @@ const toItem = ({
 });
 const mapErr = (c: O.OrgContext, err: unknown) =>
   err instanceof ProactiveNotFoundError
-    ? O.problem(c, 404, err.message)
+    ? O.notFound(c, err.message)
     : err instanceof ProactiveRefusedError
-      ? O.problem(c, 400, err.message)
+      ? O.badRequest(c, err.message)
       : err instanceof ProactiveConflictError
         ? O.problem(c, 409, err.message)
         : O.problem(c, 503, "Check-ins aren't available right now. Try again.");
 
-export interface CheckInsRouteDeps {
-  coworker?: { proactive?: { store: ProactiveStore; engine: ProactiveEngine } };
-}
-
 /** Org-scoped Check-ins & Check-in Items routes (9 chained routes). */
-export function createCheckInsRoutes(deps: CheckInsRouteDeps) {
+export function createCheckInsRoutes(deps: TransportDeps) {
   const proactive = deps.coworker?.proactive;
   const run = O.svcRunner(
     proactive,
@@ -79,7 +75,14 @@ export function createCheckInsRoutes(deps: CheckInsRouteDeps) {
     .createApp()
     .get("/check-ins", route("listCheckIns"), (c) =>
       !proactive
-        ? c.json({ checkIns: [], allowed: false, nextCursor: null }, 200)
+        ? c.json(
+            {
+              checkIns: [] as ReturnType<typeof toCheckIn>[],
+              allowed: false,
+              nextCursor: null as string | null,
+            },
+            200,
+          )
         : run(c, async (p) => {
             const [settings, runs, allowed] = await Promise.all([
               p.store.list(c.var.actor.id),
@@ -92,7 +95,7 @@ export function createCheckInsRoutes(deps: CheckInsRouteDeps) {
                   toCheckIn(s, lastRunOf(runs.get(s.id))),
                 ),
                 allowed: Boolean(allowed),
-                nextCursor: null,
+                nextCursor: null as string | null,
               },
               200,
             );
@@ -152,16 +155,12 @@ export function createCheckInsRoutes(deps: CheckInsRouteDeps) {
     )
     .get("/check-in-items", route("listCheckInItems"), (c) =>
       !proactive
-        ? c.json({ checkInItems: [], nextCursor: null }, 200)
+        ? O.page(c, "checkInItems", [] as ReturnType<typeof toItem>[])
         : run(c, async (p) =>
-            c.json(
-              {
-                checkInItems: (await p.store.suggestions(c.var.actor.id)).map(
-                  toItem,
-                ),
-                nextCursor: null,
-              },
-              200,
+            O.page(
+              c,
+              "checkInItems",
+              (await p.store.suggestions(c.var.actor.id)).map(toItem),
             ),
           ),
     )

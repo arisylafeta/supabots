@@ -1,12 +1,15 @@
-import {
-  DEFAULT_ORGANIZATION_ID,
-  orgFactory,
-  problem,
-  tagOp,
-  toPersonRole,
-} from "../org";
+import { z } from "zod";
+import * as O from "../org";
+import * as S from "../schemas";
 
-const route = tagOp("Organizations");
+const route = O.tagOp("Organizations");
+const invitationSchema = z.object({
+  id: S.s,
+  email: S.s,
+  role: S.s,
+  organizationId: S.s,
+});
+const invitationsPage = S.pageSchema("invitations", invitationSchema);
 
 export interface MeOrgsRouteDeps {
   config: { edition?: string };
@@ -14,44 +17,64 @@ export interface MeOrgsRouteDeps {
 
 /** Top-level `/api/v2/people/me` routes (6 chained routes). */
 export function createMeOrgsRoutes(deps: MeOrgsRouteDeps) {
-  const noInv = (c: Parameters<typeof problem>[0]) =>
-    problem(c, 404, "Invitation not found.", "invitation_not_found");
+  const noInv = (c: O.OrgContext) =>
+    O.notFound(c, "Invitation not found.", "invitation_not_found");
 
-  return orgFactory
+  return O.orgFactory
     .createApp()
-    .get("/organizations", route("listOrganizations"), (c) => {
-      const personal = deps.config.edition === "personal";
-      return c.json(
-        {
-          organizations: [
-            {
-              id: DEFAULT_ORGANIZATION_ID,
-              slug: DEFAULT_ORGANIZATION_ID,
-              name: personal ? "Personal" : "Workspace",
-              personal,
-              role: toPersonRole(c.var.actor.role),
-              active: true,
-            },
-          ],
-          canCreate: false,
-          nextCursor: null,
-        },
-        200,
-      );
-    })
-    .post("/organizations", route("createOrganization", 201), (c) =>
-      problem(
-        c,
-        403,
-        "Creating additional organizations is not supported on this deployment.",
-        "organization_creation_disabled",
+    .get(
+      "/organizations",
+      route.list("listOrganizations", S.organizationsPageSchema),
+      (c) => {
+        const personal = deps.config.edition === "personal";
+        return c.json(
+          {
+            organizations: [
+              {
+                id: O.DEFAULT_ORGANIZATION_ID,
+                slug: O.DEFAULT_ORGANIZATION_ID,
+                name: personal ? "Personal" : "Workspace",
+                personal,
+                role: O.toPersonRole(c.var.actor.role) as string,
+                active: true as boolean,
+              },
+            ],
+            canCreate: false as boolean,
+            nextCursor: null as string | null,
+          },
+          200,
+        );
+      },
+    )
+    .post(
+      "/organizations",
+      route(
+        "createOrganization",
+        201,
+        S.createOrgInputSchema,
+        S.wrapSchema("organization", S.organizationSchema),
       ),
+      (c) =>
+        O.problem(
+          c,
+          403,
+          "Creating additional organizations is not supported on this deployment.",
+          "organization_creation_disabled",
+        ),
     )
-    .get("/invitations", route("listInvitations"), (c) =>
-      c.json({ invitations: [], nextCursor: null }, 200),
+    .get("/invitations", route.list("listInvitations", invitationsPage), (c) =>
+      O.page(c, "invitations", [] as Array<z.infer<typeof invitationSchema>>),
     )
-    .get("/invitations/:invitationId", route("getInvitation"), noInv)
-    .post("/invitations/:invitationId/accept", route("acceptInvitation"), noInv)
+    .get(
+      "/invitations/:invitationId",
+      route("getInvitation", invitationSchema),
+      noInv,
+    )
+    .post(
+      "/invitations/:invitationId/accept",
+      route("acceptInvitation", invitationSchema),
+      noInv,
+    )
     .post(
       "/invitations/:invitationId/decline",
       route("declineInvitation", 204),

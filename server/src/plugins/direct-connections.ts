@@ -6,7 +6,11 @@ import {
   createDirectPluginConnectAction,
   parseConnectReturnTo,
 } from "./direct-connections-connect";
-import { buildPluginContext, type DirectPluginDeps } from "./direct-context";
+import {
+  buildPluginContext,
+  type DirectPluginDeps,
+  errJson,
+} from "./direct-context";
 import { createConnectionRouteHelpers } from "./route-groups/connections-shared";
 import {
   forPerson,
@@ -15,54 +19,54 @@ import {
 } from "./route-groups/context";
 import { PluginRefusedError } from "./store";
 
+type Ctx = Context<{ Variables: AppVariables }>;
+const DISCONNECT_ERR =
+  "Couldn't disconnect this account. Press Disconnect again. It's safe to repeat. Ask an admin if it keeps happening.";
+
 export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
   const ctx = buildPluginContext(deps);
   const { store, connect, composio, activeProvider, appOfUrl } = ctx;
   const { brokeredAccountFor, consentReturnUrl, startAuthorization } =
     createConnectionRouteHelpers(ctx);
-  const connectAction = createDirectPluginConnectAction(deps);
-  const DISCONNECT_ERR =
-    "Couldn't disconnect this account. Press Disconnect again. It's safe to repeat. Ask an admin if it keeps happening.";
-  const err = (error: string, status: number) =>
-    Response.json({ error }, { status });
   type Resolved = Extract<
     Awaited<ReturnType<typeof brokeredAccountFor>>,
     { refusal?: undefined }
   >;
   const withAccount = async (
-    context: Context<{ Variables: AppVariables }>,
+    c: Ctx,
     serverId: string,
-    fn: (resolved: Resolved) => Promise<Response>,
+    fn: (r: Resolved) => Promise<Response>,
     options?: { readOnly?: boolean },
   ): Promise<Response> => {
-    const resolved = await brokeredAccountFor(context, serverId, options);
-    if (resolved.refusal)
-      return err(resolved.refusal.error, resolved.refusal.status);
-    return fn(resolved);
+    const r = await brokeredAccountFor(c, serverId, options);
+    return r.refusal ? errJson(r.refusal.error, r.refusal.status) : fn(r);
   };
   const withPersonAccount = (
-    context: Context<{ Variables: AppVariables }>,
+    c: Ctx,
     serverId: string,
     fn: (
-      resolved: Omit<Resolved, "account"> & {
+      r: Omit<Resolved, "account"> & {
         account: Extract<Resolved["account"], { holder: "person" }>;
       },
     ) => Promise<Response>,
   ) =>
-    withAccount(context, serverId, async (r) =>
+    withAccount(c, serverId, async (r) =>
       r.account.holder !== "person"
-        ? err(`${r.title} uses one shared account.`, 400)
+        ? errJson(`${r.title} uses one shared account.`, 400)
         : fn({ ...r, account: r.account }),
     );
   const tryPerson = async (
     fn: () => Promise<Response>,
     fallback: string,
+    mapRefused = false,
   ): Promise<Response> => {
     try {
       return await fn();
     } catch (error) {
+      if (mapRefused && error instanceof PluginRefusedError)
+        return errJson(forPerson(error.message, fallback), 400);
       const r = personRefusal(error, fallback);
-      return err(r.error, r.status);
+      return errJson(r.error, r.status);
     }
   };
   const isUserOAuthApp = async (serverId: string) =>
@@ -70,7 +74,7 @@ export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
     Boolean(await store.remoteSignIn?.(serverId));
 
   return {
-    connect: connectAction,
+    connect: createDirectPluginConnectAction(deps),
 
     async listAll(actor: AppVariables["actor"]) {
       const [held, brokered, shared] = await Promise.all([
@@ -79,82 +83,69 @@ export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
         store.sharedConnections(),
       ]);
       return [
-        ...held.map((row) => ({ ...row, holder: "person" as const })),
-        ...brokered.map((row) => ({ ...row, holder: "person" as const })),
+        ...held.map((r) => ({ ...r, holder: "person" as const })),
+        ...brokered.map((r) => ({ ...r, holder: "person" as const })),
         ...shared,
       ].sort((a, b) => a.serverId.localeCompare(b.serverId));
     },
 
-    confirm: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ) =>
-      withAccount(context, serverId, (r) =>
+    confirm: (c: Ctx, serverId: string) =>
+      withAccount(c, serverId, (r) =>
         tryPerson(
           async () =>
             Response.json(
               await store.confirmBrokeredConnection({
                 toolkit: r.toolkit,
                 account: r.account,
-                by: context.var.actor.id,
+                by: c.var.actor.id,
               }),
             ),
           "Couldn't check whether this account is connected. This shows the last answer. Try again, or ask an admin if it keeps happening.",
         ),
       ),
 
-    recheck: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ) =>
-      withAccount(context, serverId, async (r) => {
-        const generic =
-          "Couldn't check whether this connection still works. This shows the last check. Press Re-check again, or ask an admin if it keeps happening.";
-        try {
-          return Response.json(
-            await store.recheckBrokeredConnection({
-              toolkit: r.toolkit,
-              account: r.account,
-              by: context.var.actor.id,
-            }),
-          );
-        } catch (error) {
-          if (error instanceof PluginRefusedError)
-            return err(forPerson(error.message, generic), 400);
-          const refusal = personRefusal(error, generic);
-          return err(refusal.error, refusal.status);
-        }
-      }),
+    recheck: (c: Ctx, serverId: string) =>
+      withAccount(c, serverId, (r) =>
+        tryPerson(
+          async () =>
+            Response.json(
+              await store.recheckBrokeredConnection({
+                toolkit: r.toolkit,
+                account: r.account,
+                by: c.var.actor.id,
+              }),
+            ),
+          "Couldn't check whether this connection still works. This shows the last check. Press Re-check again, or ask an admin if it keeps happening.",
+          true,
+        ),
+      ),
 
-    async disconnect(
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ): Promise<Response> {
+    async disconnect(c: Ctx, serverId: string): Promise<Response> {
       const row = await store.serverAddress(serverId);
       if (!(row && appOfUrl(row.url))) {
         if (!(await isUserOAuthApp(serverId)))
-          return err("That app doesn't connect this way.", 400);
+          return errJson("That app doesn't connect this way.", 400);
         return tryPerson(
           async () =>
             Response.json(
               await store.disconnectUserOAuth({
                 serverId,
-                userId: context.var.actor.id,
-                by: context.var.actor.id,
+                userId: c.var.actor.id,
+                by: c.var.actor.id,
                 reason: "self",
               }),
             ),
           DISCONNECT_ERR,
         );
       }
-      return withAccount(context, serverId, (r) =>
+      return withAccount(c, serverId, (r) =>
         tryPerson(
           async () =>
             Response.json(
               await store.disconnectBrokered({
                 toolkit: r.toolkit,
                 account: r.account,
-                by: context.var.actor.id,
+                by: c.var.actor.id,
                 reason: r.account.holder === "deployment" ? "admin" : "self",
               }),
             ),
@@ -163,14 +154,11 @@ export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
       );
     },
 
-    async disconnectPreview(
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ): Promise<Response> {
+    async disconnectPreview(c: Ctx, serverId: string): Promise<Response> {
       const row = await store.serverAddress(serverId);
       if (!(row && appOfUrl(row.url)) && (await isUserOAuthApp(serverId)))
         return Response.json({ siblings: [], unanswered: 0 });
-      return withAccount(context, serverId, (r) =>
+      return withAccount(c, serverId, (r) =>
         tryPerson(
           async () =>
             Response.json(
@@ -184,64 +172,56 @@ export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
       );
     },
 
-    authorizations: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ) =>
+    authorizations: (c: Ctx, serverId: string) =>
       withAccount(
-        context,
+        c,
         serverId,
         async (r) => {
           const broker = composio?.broker;
           if (!broker)
-            return err(
+            return errJson(
               new BrokerUnconfiguredError(activeProvider, "person").message,
               503,
             );
-          let actions: GrantState[];
-          try {
-            actions = await withVendorDeadline(() =>
-              broker.grantsFor({ toolkit: r.toolkit, account: r.account }),
-            );
-          } catch {
-            actions = [
-              {
-                action: r.toolkit,
-                state: "unknown",
-                reason:
-                  "Couldn't read what this account allows right now. Try again in a moment.",
-              },
-            ];
-          }
+          const actions: GrantState[] = await withVendorDeadline(() =>
+            broker.grantsFor({ toolkit: r.toolkit, account: r.account }),
+          ).catch(() => [
+            {
+              action: r.toolkit,
+              state: "unknown",
+              reason:
+                "Couldn't read what this account allows right now. Try again in a moment.",
+            },
+          ]);
           return Response.json({ actions });
         },
         { readOnly: true },
       ),
 
     async authorize(
-      context: Context<{ Variables: AppVariables }>,
+      c: Ctx,
       serverId: string,
       body: Record<string, unknown> | null,
     ): Promise<Response> {
       if (!composio)
-        return err(
+        return errJson(
           new BrokerUnconfiguredError(activeProvider, "person").message,
           503,
         );
       if (!composio.broker.authorizations)
-        return err(
+        return errJson(
           "Apps here connect once, with Connect on the app's page. They aren't authorized one action at a time.",
           503,
         );
-      return withAccount(context, serverId, async (r) => {
+      return withAccount(c, serverId, async (r) => {
         const action = body?.action;
         if (
           typeof action !== "string" ||
           !(await store.serverPublishesAction(serverId, action))
         )
-          return err(`${r.title} has no action by that name.`, 400);
+          return errJson(`${r.title} has no action by that name.`, 400);
         if (!connect?.appUrl)
-          return err(
+          return errJson(
             "Connecting apps isn't set up yet. Ask an admin to set SUPABOTS_APP_URL.",
             503,
           );
@@ -253,82 +233,73 @@ export function createDirectPluginConnectionsService(deps: DirectPluginDeps) {
           "Couldn't build the address to bring you back to, so nothing was started.",
           fromDesktop,
         );
-        if ("refusal" in back)
-          return err(back.refusal.error, back.refusal.status);
-        return startAuthorization(context, {
-          broker: composio.broker,
-          serverId,
-          account: r.account,
-          toolkit: r.toolkit,
-          action,
-          returnUrl: back.returnUrl,
-        });
+        return "refusal" in back
+          ? errJson(back.refusal.error, back.refusal.status)
+          : startAuthorization(c, {
+              broker: composio.broker,
+              serverId,
+              account: r.account,
+              toolkit: r.toolkit,
+              action,
+              returnUrl: back.returnUrl,
+            });
       });
     },
 
-    listAccounts: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-    ) =>
+    listAccounts: (c: Ctx, serverId: string) =>
       withAccount(
-        context,
+        c,
         serverId,
-        async (r) => {
-          if (r.account.holder !== "person")
-            return Response.json({ accounts: [], canAddAnother: false });
-          return tryPerson(
-            async () =>
-              Response.json({
-                accounts: await withVendorDeadline(() =>
-                  store.syncBrokeredAccounts({
-                    toolkit: r.toolkit,
-                    account: r.account,
+        async (r) =>
+          r.account.holder !== "person"
+            ? Response.json({ accounts: [], canAddAnother: false })
+            : tryPerson(
+                async () =>
+                  Response.json({
+                    accounts: await withVendorDeadline(() =>
+                      store.syncBrokeredAccounts({
+                        toolkit: r.toolkit,
+                        account: r.account,
+                      }),
+                    ),
+                    canAddAnother: Boolean(composio?.broker.accountsOf),
                   }),
-                ),
-                canAddAnother: Boolean(composio?.broker.accountsOf),
-              }),
-            `Couldn't list your ${r.title} accounts. Reload the page.`,
-          );
-        },
+                `Couldn't list your ${r.title} accounts. Reload the page.`,
+              ),
         { readOnly: true },
       ),
 
-    makeDefaultAccount: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-      accountId: string,
-    ) =>
-      withPersonAccount(context, serverId, async (r) =>
+    makeDefaultAccount: (c: Ctx, serverId: string, accountId: string) =>
+      withPersonAccount(c, serverId, async (r) =>
         (await store.setDefaultBrokeredAccount({
           toolkit: r.toolkit,
           userId: r.account.userId,
           id: accountId,
         }))
           ? new Response(null, { status: 204 })
-          : err("That account isn't connected. Reload the page.", 404),
+          : errJson("That account isn't connected. Reload the page.", 404),
       ),
 
-    disconnectAccount: (
-      context: Context<{ Variables: AppVariables }>,
-      serverId: string,
-      accountId: string,
-    ) =>
-      withPersonAccount(context, serverId, (r) =>
+    disconnectAccount: (c: Ctx, serverId: string, accountId: string) =>
+      withPersonAccount(c, serverId, (r) =>
         tryPerson(async () => {
           const ended = await store.disconnectBrokeredAccount({
             toolkit: r.toolkit,
             account: r.account,
             id: accountId,
-            by: context.var.actor.id,
+            by: c.var.actor.id,
           });
           if (ended === null)
-            return err("That account isn't connected. Reload the page.", 404);
+            return errJson(
+              "That account isn't connected. Reload the page.",
+              404,
+            );
           return Response.json(
             "only" in ended
               ? await store.disconnectBrokered({
                   toolkit: r.toolkit,
                   account: r.account,
-                  by: context.var.actor.id,
+                  by: c.var.actor.id,
                   reason: "self",
                 })
               : ended,

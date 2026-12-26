@@ -4,6 +4,7 @@ import {
   buildPluginContext,
   type DirectOutcome,
   type DirectPluginDeps,
+  pluginFail,
 } from "./direct-context";
 import { approveOwnersSharedUse } from "./owner-grants";
 import {
@@ -29,16 +30,6 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
   const ctx = buildPluginContext(deps);
   const { store, canUseBot, shared, actorEmail, skillActor } = ctx;
   const { enablementRefusal, revokeRefusal } = createGrantRefusalHelpers(ctx);
-  const fail = (
-    status: 400 | 403 | 404,
-    error: string,
-    extra?: Record<string, unknown>,
-  ): DirectOutcome<never> => ({
-    ok: false,
-    status,
-    error,
-    ...(extra ? { extra } : {}),
-  });
 
   async function resolveAndApplyShared(
     actor: AppVariables["actor"],
@@ -53,7 +44,10 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
       ? await sharedGrantApproval({ store, shared }, ref, agentId, rawApproval)
       : null;
     if (decided === "unreadable")
-      return fail(400, "That approval is not one this deployment can read.");
+      return pluginFail(
+        400,
+        "That approval is not one this deployment can read.",
+      );
     await afterGrant();
     if (decided?.approval && shared)
       await shared.use.setApproval({
@@ -73,13 +67,9 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
 
   return {
     async listForBot(actor: AppVariables["actor"], botId: string) {
-      if (!(await canUseBot(actor, botId)))
-        return {
-          ok: false as const,
-          status: 404 as const,
-          error: "There is no such Bot.",
-        };
-      return { ok: true as const, data: await store.listForAgent(botId) };
+      return (await canUseBot(actor, botId))
+        ? { ok: true as const, data: await store.listForAgent(botId) }
+        : pluginFail(404, "There is no such Bot.");
     },
 
     async grantOne(
@@ -87,25 +77,25 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
       input: { kind: string; ref: string; agentId: string; approval?: unknown },
     ): Promise<DirectOutcome<{ ok: true }>> {
       const kind = asGrantKind(input.kind);
-      const grantRef = input.ref.trim();
-      const grantAgentId = input.agentId.trim();
-      if (!kind || !grantRef || !grantAgentId)
-        return fail(400, "A kind, a ref and a Bot are required.");
+      const ref = input.ref.trim();
+      const agentId = input.agentId.trim();
+      if (!kind || !ref || !agentId)
+        return pluginFail(400, "A kind, a ref and a Bot are required.");
       const actorCtx = { var: { actor } };
       const refusal = await enablementRefusal(
         actorCtx,
         kind,
-        grantRef,
-        grantAgentId,
+        ref,
+        agentId,
         "grant",
       );
-      if (refusal) return fail(403, refusal);
+      if (refusal) return pluginFail(403, refusal);
       const asOwner = kind === "mcp" && !skillActor(actorCtx).isAdmin;
       const grant = () =>
         store.grant(
           kind,
-          grantRef,
-          grantAgentId,
+          ref,
+          agentId,
           actorEmail(actorCtx),
           asOwner ? "owner" : "admin",
         );
@@ -116,9 +106,9 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
       const applied = await resolveAndApplyShared(
         actor,
         asOwner,
-        grantRef,
-        grantRef.split("/")[0] ?? "",
-        grantAgentId,
+        ref,
+        ref.split("/")[0] ?? "",
+        agentId,
         input.approval,
         grant,
       );
@@ -130,22 +120,17 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
       input: { kind: string; ref: string; agentId: string },
     ): Promise<DirectOutcome<null>> {
       const kind = asGrantKind(input.kind);
-      const trimmedRef = input.ref.trim();
-      const trimmedAgentId = input.agentId.trim();
-      if (!kind || !trimmedRef || !trimmedAgentId)
-        return fail(400, "A kind, a ref and a Bot are required.");
+      const ref = input.ref.trim();
+      const agentId = input.agentId.trim();
+      if (!kind || !ref || !agentId)
+        return pluginFail(400, "A kind, a ref and a Bot are required.");
       const actorCtx = { var: { actor } };
-      const refusal = await revokeRefusal(
-        actorCtx,
-        kind,
-        trimmedRef,
-        trimmedAgentId,
-      );
-      if (refusal) return fail(403, refusal);
+      const refusal = await revokeRefusal(actorCtx, kind, ref, agentId);
+      if (refusal) return pluginFail(403, refusal);
       const by = actorEmail(actorCtx);
       if (kind === "mcp" && !skillActor(actorCtx).isAdmin)
-        await store.revokeOwnerGrant(trimmedRef, trimmedAgentId, by);
-      else await store.revoke(kind, trimmedRef, trimmedAgentId, by);
+        await store.revokeOwnerGrant(ref, agentId, by);
+      else await store.revoke(kind, ref, agentId, by);
       return { ok: true, status: 204, data: null };
     },
 
@@ -157,21 +142,22 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
     ): Promise<DirectOutcome<{ added: string[]; removed: string[] }>> {
       const parsed = batchChangeSchema.safeParse(rawBody);
       if (!parsed.success)
-        return fail(
+        return pluginFail(
           400,
           "Send the actions to turn on and off as add and remove, each a list of refs.",
         );
       const add = [...new Set(parsed.data.add)];
       const remove = [...new Set(parsed.data.remove)];
       if (add.length + remove.length === 0)
-        return fail(400, "There's nothing to change.");
-      const foreign = [...add, ...remove].find(
-        (ref) => !ref.startsWith(`${app}/`),
-      );
+        return pluginFail(400, "There's nothing to change.");
+      const foreign = [...add, ...remove].find((r) => !r.startsWith(`${app}/`));
       if (foreign)
-        return fail(400, `${foreign} isn't one of ${app}'s actions.`);
-      if (add.some((ref) => remove.includes(ref)))
-        return fail(400, "An action can't be turned on and off in one change.");
+        return pluginFail(400, `${foreign} isn't one of ${app}'s actions.`);
+      if (add.some((r) => remove.includes(r)))
+        return pluginFail(
+          400,
+          "An action can't be turned on and off in one change.",
+        );
       const actorCtx = { var: { actor } };
       const problems: { ref: string; error: string }[] = [];
       for (const ref of add) {
@@ -189,19 +175,23 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
         if (r) problems.push({ ref, error: r });
       }
       if (problems.length > 0)
-        return fail(403, problems[0]?.error ?? "", { problems });
+        return pluginFail(403, problems[0]?.error ?? "", {
+          extra: { problems },
+        });
       if (add.length > 0) {
         const offered = new Set((await store.appTools(app)).map((t) => t.ref));
-        const unknown = add.filter((ref) => !offered.has(ref));
+        const unknown = add.filter((r) => !offered.has(r));
         if (unknown.length > 0)
-          return fail(
+          return pluginFail(
             400,
             `${unknown.join(", ")} ${unknown.length === 1 ? "isn't an action" : "aren't actions"} this app offers now.`,
             {
-              problems: unknown.map((ref) => ({
-                ref,
-                error: `${ref} isn't an action this app offers now.`,
-              })),
+              extra: {
+                problems: unknown.map((ref) => ({
+                  ref,
+                  error: `${ref} isn't an action this app offers now.`,
+                })),
+              },
             },
           );
       }
@@ -229,10 +219,10 @@ export function createDirectPluginGrantsService(deps: DirectPluginDeps) {
         );
         if (!applied.ok) return applied;
       }
-      for (const ref of remove) {
-        if (asOwner) await store.revokeOwnerGrant(ref, agentId, by);
-        else await store.revoke("mcp", ref, agentId, by);
-      }
+      for (const ref of remove)
+        await (asOwner
+          ? store.revokeOwnerGrant(ref, agentId, by)
+          : store.revoke("mcp", ref, agentId, by));
       await store.recordGrantsChanged({
         app,
         agentId,

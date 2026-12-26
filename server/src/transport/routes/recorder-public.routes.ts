@@ -1,10 +1,10 @@
 import type { Context } from "hono";
 import { createFactory } from "hono/factory";
-import type { AuditStore } from "../../audit/sink";
 import { createRequireRecorder } from "../../recorder/guard";
 import { createRecorderOps } from "../../recorder/routes";
 import type { RecorderVariables } from "../../recorder/variables";
 import type { RecorderExtensionDeps } from "../../recorder/wiring";
+import type { TransportDeps } from "../deps";
 import { describeRoute } from "../openapi";
 import * as O from "../org";
 
@@ -19,13 +19,8 @@ const recOp = (operationId: string, summary: string, responseStatus?: number) =>
     ...(responseStatus ? { responseStatus } : {}),
   });
 
-export interface RecorderPublicRouteDeps {
-  auditStore?: AuditStore;
-  coworker?: { recorder?: RecorderExtensionDeps };
-}
-
 /** Public org-scoped Recorder extension endpoints authenticated by connect code or token (5 routes). */
-export function createRecorderPublicRoutes(deps: RecorderPublicRouteDeps) {
+export function createRecorderPublicRoutes(deps: TransportDeps) {
   const recorder = deps.coworker?.recorder;
   const ops = recorder
     ? createRecorderOps({ ...recorder, auditStore: deps.auditStore })

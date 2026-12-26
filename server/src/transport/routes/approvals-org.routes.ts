@@ -1,28 +1,17 @@
 import { z } from "zod";
 import * as O from "../org";
+import * as Sc from "../schemas";
 
 const r = O.tagOp("Approval rules");
 const S = "/approval-settings";
 const R = "/approval-rules";
 const pat = z.string().trim().min(1).max(300);
-const BEHAVIOURS = ["allow", "pre_approved", "ask", "hand_off"] as const;
-const ACTION_KINDS = [
-  "deleting",
-  "sending",
-  "sharing",
-  "publishing",
-  "payments",
-  "credentials",
-  "security_settings",
-] as const;
-const ACTION_KIND_POLICIES = ["open", "ask", "hand_off"] as const;
-
 const ruleInSchema = z.strictObject({
   botId: pat.default("*"),
   toolRef: pat,
   effect: pat.default("*"),
   scope: pat.default("*"),
-  behaviour: z.enum(BEHAVIOURS),
+  behaviour: Sc.ruleBehaviourSchema,
 });
 const rulePatchSchema = z
   .strictObject({
@@ -30,20 +19,21 @@ const rulePatchSchema = z
     toolRef: pat,
     effect: pat,
     scope: pat,
-    behaviour: z.enum(BEHAVIOURS),
+    behaviour: Sc.ruleBehaviourSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Change at least one field.");
 const teamInSchema = z.strictObject({
-  enforceAutoReview: z.boolean().optional(),
-  customRulesEnabled: z.boolean().optional(),
-  hostCommandsCap: z.enum(["ask", "allow", "never"]).optional(),
+  enforceAutoReview: Sc.bo,
+  customRulesEnabled: Sc.bo,
+  hostCommandsCap: Sc.hostCmdPolicySchema.optional(),
   actionKinds: z
-    .partialRecord(z.enum(ACTION_KINDS), z.enum(ACTION_KIND_POLICIES))
+    .partialRecord(Sc.actionKindSchema, z.enum(["open", "ask", "hand_off"]))
     .optional(),
 });
 
-const DEFAULT_TEAM_SETTINGS = {
+type TeamSettings = z.infer<typeof Sc.approvalSettingsSchema>;
+const DEFAULT_TEAM_SETTINGS: TeamSettings = {
   enforceAutoReview: false,
   customRulesEnabled: true,
   hostCommandsCap: "allow",
@@ -68,18 +58,18 @@ const mapTeamRule = (row: RawTeamRule) => ({
   toolRef: row.toolRef,
   effect: row.effect,
   scope: row.scope,
-  behaviour: row.behaviour,
+  behaviour: row.behaviour as z.infer<typeof Sc.ruleBehaviourSchema>,
   createdBy: row.createdBy ?? null,
   createdAt: O.toIsoString(row.createdAt) ?? "",
 });
 
 const mapErr = (c: O.OrgContext, err: unknown) => {
   if (err instanceof SyntaxError)
-    return O.problem(c, 400, "Supply a valid request.");
+    return O.badRequest(c, "Supply a valid request.");
   if (O.isNamedError(err, "ApprovalNotFoundError"))
-    return O.problem(c, 404, err.message);
+    return O.notFound(c, err.message);
   if (O.isNamedError(err, "ApprovalRefusedError") || err instanceof z.ZodError)
-    return O.problem(c, 400, err.message);
+    return O.badRequest(c, err.message);
   throw err;
 };
 
@@ -89,13 +79,13 @@ export interface ApprovalsOrgRouteDeps {
   coworker?: {
     approvals?: {
       inbox(userId: string): Promise<{
-        team?: Record<string, unknown>;
+        team?: Partial<TeamSettings>;
         teamRules?: readonly RawTeamRule[];
       }>;
       setTeamSettings(
         userId: string,
         patch: z.infer<typeof teamInSchema>,
-      ): Promise<Record<string, unknown>>;
+      ): Promise<Partial<TeamSettings>>;
       createTeamRule(
         userId: string,
         input: z.infer<typeof ruleInSchema>,
@@ -123,13 +113,13 @@ export function createApprovalsOrgRoutes(deps: ApprovalsOrgRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get(S, r("getApprovalSettings"), async (c) => {
+    .get(S, r("getApprovalSettings", Sc.approvalSettingsSchema), async (c) => {
       const team = svc ? (await svc.inbox(c.var.actor.id)).team : undefined;
       return c.json({ ...DEFAULT_TEAM_SETTINGS, ...(team ?? {}) }, 200);
     })
     .patch(
       S,
-      r("updateApprovalSettings"),
+      r("updateApprovalSettings", teamInSchema, Sc.approvalSettingsSchema),
       O.adminOnly("Only an admin can change the approval settings."),
       (c) =>
         run(c, async (s) => {
@@ -138,34 +128,49 @@ export function createApprovalsOrgRoutes(deps: ApprovalsOrgRouteDeps) {
           return c.json({ ...DEFAULT_TEAM_SETTINGS, ...updated }, 200);
         }),
     )
-    .get(R, r("listApprovalRules"), async (c) => {
-      const rules = svc
-        ? ((await svc.inbox(c.var.actor.id)).teamRules ?? [])
-        : [];
-      const approvalRules = rules.filter((x) => !x.revokedAt).map(mapTeamRule);
-      return c.json({ approvalRules, nextCursor: null }, 200);
-    })
+    .get(
+      R,
+      r.list("listApprovalRules", "approvalRules", Sc.approvalRuleSchema),
+      async (c) => {
+        const rules = svc
+          ? ((await svc.inbox(c.var.actor.id)).teamRules ?? [])
+          : [];
+        const approvalRules = rules
+          .filter((x) => !x.revokedAt)
+          .map(mapTeamRule);
+        return O.page(c, "approvalRules", approvalRules);
+      },
+    )
     .post(
       `${R}/translate`,
-      r("translateApprovalRules"),
+      r("translateApprovalRules", z.object({ text: Sc.s }), Sc.rec),
       O.adminOnly("Only an admin can describe approval rules."),
       gone,
     )
     .post(
       `${R}/replay`,
-      r("replayApprovalRules"),
+      r(
+        "replayApprovalRules",
+        z.object({ rules: z.array(ruleInSchema) }),
+        Sc.rec,
+      ),
       O.adminOnly("Only an admin can replay approval rules."),
       gone,
     )
     .post(
       `${R}/batch-create`,
-      r("batchCreateApprovalRules", 201),
+      r(
+        "batchCreateApprovalRules",
+        201,
+        z.object({ rules: z.array(ruleInSchema) }),
+        Sc.pageSchema("approvalRules", Sc.approvalRuleSchema),
+      ),
       O.adminOnly("Only an admin can save approval rules."),
       gone,
     )
     .post(
       R,
-      r("createApprovalRule", 201),
+      r("createApprovalRule", 201, ruleInSchema, Sc.approvalRuleSchema),
       O.adminOnly("Only an admin can save an approval rule."),
       (c) =>
         run(c, async (s) => {
@@ -178,7 +183,7 @@ export function createApprovalsOrgRoutes(deps: ApprovalsOrgRouteDeps) {
     )
     .patch(
       `${R}/:approvalRuleId`,
-      r("updateApprovalRule"),
+      r("updateApprovalRule", rulePatchSchema, Sc.approvalRuleSchema),
       O.adminOnly("Only an admin can change an approval rule."),
       (c) =>
         run(c, async (s) => {

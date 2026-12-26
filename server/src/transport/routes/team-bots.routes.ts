@@ -1,16 +1,41 @@
 import { z } from "zod";
 import { afterExposureChange } from "../../plugins/exposure-change";
-import type { SharedUseStore } from "../../plugins/shared-use-store";
 import {
   TeamBotForbiddenError,
   TeamBotNotFoundError,
   TeamBotRefusedError,
   type TeamBots,
 } from "../../team-bots/team-bots";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const r1 = O.tagOp("Team Bots");
 const r2 = O.tagOp("What-if");
+const teamBotSchema = z.object({
+  botId: z.string(),
+  name: z.string(),
+  title: z.string(),
+  roleDescription: z.string(),
+  mine: z.boolean(),
+  audience: z.string(),
+  publishedAt: z.string().nullable(),
+  assigned: z.boolean(),
+  visibleToTeam: z.boolean(),
+});
+const teamBotsPage = S.pageSchema("teamBots", teamBotSchema);
+const teamBotWrap = S.wrapSchema("teamBot", teamBotSchema);
+const exposedTeamBotRes = z.object({
+  teamBot: teamBotSchema,
+  sharedApps: S.sharedAppsAfterChangeSchema,
+});
+const whatIfVocabRes = z.object({
+  bots: z.array(z.string()),
+  people: z.array(z.string()),
+  groups: z.array(z.string()),
+  teams: z.array(z.string()),
+  apps: z.array(z.string()),
+});
 
 export const teamBotPublishSchema = z.strictObject({
   audience: z.enum(["team", "people"]),
@@ -27,7 +52,9 @@ export const teamBotConsentSchema = z.strictObject({
   ]),
 });
 
-type TeamBotRow = Awaited<ReturnType<TeamBots["list"]>>[number];
+type TeamBotRow = Awaited<ReturnType<TeamBots["list"]>>[number] & {
+  teams?: string[];
+};
 const mapTeamBot = (b: TeamBotRow) => ({
   botId: b.id,
   name: b.name,
@@ -40,6 +67,7 @@ const mapTeamBot = (b: TeamBotRow) => ({
   visibleToTeam: Boolean(b.visibleToTeam),
   ...(b.people !== undefined ? { people: b.people } : {}),
   ...(b.groups !== undefined ? { groups: b.groups } : {}),
+  ...(b.teams !== undefined ? { teams: b.teams } : {}),
   ...(b.assignments !== undefined ? { assignedGroups: b.assignments } : {}),
 });
 
@@ -47,22 +75,18 @@ function mapErr(c: O.OrgContext, error: unknown) {
   if (error instanceof TeamBotForbiddenError)
     return O.problem(c, 403, error.message);
   if (error instanceof TeamBotNotFoundError)
-    return O.problem(c, 404, error.message, "team_bot_not_found");
+    return O.notFound(c, error.message, "team_bot_not_found");
   if (error instanceof TeamBotRefusedError || error instanceof z.ZodError)
-    return O.problem(c, 400, error.message);
+    return O.badRequest(c, error.message);
   throw error;
 }
 
-export interface TeamBotsRouteDeps {
-  coworker?: { teamBots?: TeamBots; shared?: { use: SharedUseStore } };
-}
-
 /** Org-scoped Team Bots & What-If routes (12 chained routes). */
-export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
+export function createTeamBotsRoutes(deps: TransportDeps) {
   const teamBots = deps.coworker?.teamBots;
   const sharedUse = deps.coworker?.shared?.use;
   const notFound = (c: O.OrgContext) =>
-    O.problem(c, 404, "Team Bot not found.", "team_bot_not_found");
+    O.notFound(c, "Team Bot not found.", "team_bot_not_found");
   const noTeamBots = (c: O.OrgContext) =>
     O.unavail(
       c,
@@ -110,43 +134,46 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get("/team-bots", r1("listTeamBots"), async (c) => {
-      if (!teamBots) return c.json({ teamBots: [], nextCursor: null }, 200);
+    .get("/team-bots", r1.list("listTeamBots", teamBotsPage), async (c) => {
+      if (!teamBots) return O.page(c, "teamBots", []);
       const rows = await teamBots.list(c.var.actor);
       c.header("cache-control", "private, no-store");
-      return c.json({ teamBots: rows.map(mapTeamBot), nextCursor: null }, 200);
+      return O.page(c, "teamBots", rows.map(mapTeamBot));
     })
-    .get("/team-bots/:botId", r1("getTeamBot"), async (c) => {
+    .get("/team-bots/:botId", r1("getTeamBot", teamBotWrap), async (c) => {
       const found = await findBot(c, c.req.param("botId"));
       if (!found) return notFound(c);
       c.header("cache-control", "private, no-store");
       return c.json({ teamBot: found }, 200);
     })
-    .put("/team-bots/:botId", r1("publishTeamBot"), async (c) => {
-      const raw = (await O.readJsonObject(c)) ?? {};
-      if (Array.isArray(raw.teams) && raw.teams.length > 0) {
-        return O.problem(
-          c,
-          400,
-          "Teams are not available in this deployment.",
-          "invalid_request",
-        );
-      }
-      if (!teamBots) return noTeamBots(c);
-      return run(c, async (tb) => {
-        const botId = c.req.param("botId");
-        await tb.publish(
-          c.var.actor,
-          botId,
-          teamBotPublishSchema.parse({
-            audience: raw.audience,
-            ...(raw.emails !== undefined ? { emails: raw.emails } : {}),
-            ...(raw.groups !== undefined ? { groups: raw.groups } : {}),
-          }),
-        );
-        return answerExposed(c, botId);
-      });
-    })
+    .put(
+      "/team-bots/:botId",
+      r1("publishTeamBot", teamBotPublishSchema, exposedTeamBotRes),
+      async (c) => {
+        const raw = (await O.readJsonObject(c)) ?? {};
+        if (Array.isArray(raw.teams) && raw.teams.length > 0) {
+          return O.badRequest(
+            c,
+            "Teams are not available in this deployment.",
+            "invalid_request",
+          );
+        }
+        if (!teamBots) return noTeamBots(c);
+        return run(c, async (tb) => {
+          const botId = c.req.param("botId");
+          await tb.publish(
+            c.var.actor,
+            botId,
+            teamBotPublishSchema.parse({
+              audience: raw.audience,
+              ...(raw.emails !== undefined ? { emails: raw.emails } : {}),
+              ...(raw.groups !== undefined ? { groups: raw.groups } : {}),
+            }),
+          );
+          return answerExposed(c, botId);
+        });
+      },
+    )
     .delete("/team-bots/:botId", r1("unpublishTeamBot", 204), (c) =>
       run(c, async (tb) => {
         await tb.unpublish(c.var.actor, c.req.param("botId"));
@@ -155,7 +182,7 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
     )
     .put(
       "/team-bots/:botId/group-assignments/:group",
-      r1("assignTeamBot"),
+      r1("assignTeamBot", exposedTeamBotRes),
       O.adminOnly("Only an admin can assign a Team Bot."),
       (c) => {
         if (!teamBots) return noTeamBots(c);
@@ -182,7 +209,7 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
     )
     .post(
       "/team-bots/:botId/answer-consent",
-      r1("answerTeamBotConsent", 204),
+      r1("answerTeamBotConsent", 204, teamBotConsentSchema),
       (c) =>
         run(c, async (tb) => {
           const input = teamBotConsentSchema.parse(await O.readJsonBody(c));
@@ -204,17 +231,30 @@ export function createTeamBotsRoutes(deps: TeamBotsRouteDeps) {
         return c.body(null, 204);
       },
     )
-    .get("/what-if/vocabulary", r2("getWhatIfVocabulary"), whatIfAdmin, (c) =>
-      c.json({ bots: [], people: [], groups: [], teams: [], apps: [] }, 200),
-    )
-    .post("/what-if/ask", r2("askWhatIf"), whatIfAdmin, noWhatIf)
-    .post("/what-if/check", r2("checkWhatIf"), whatIfAdmin, noWhatIf)
     .get(
-      "/what-if/explanations/:auditEventId",
-      r2("explainAuditEvent"),
+      "/what-if/vocabulary",
+      r2("getWhatIfVocabulary", whatIfVocabRes),
       whatIfAdmin,
       (c) =>
-        O.problem(c, 404, "Audit event not found.", "audit_event_not_found"),
+        c.json({ bots: [], people: [], groups: [], teams: [], apps: [] }, 200),
+    )
+    .post(
+      "/what-if/ask",
+      r2("askWhatIf", z.object({ question: S.s }), S.rec),
+      whatIfAdmin,
+      noWhatIf,
+    )
+    .post(
+      "/what-if/check",
+      r2("checkWhatIf", z.object({ action: S.rec, question: S.so }), S.rec),
+      whatIfAdmin,
+      noWhatIf,
+    )
+    .get(
+      "/what-if/explanations/:auditEventId",
+      r2("explainAuditEvent", S.rec),
+      whatIfAdmin,
+      (c) => O.notFound(c, "Audit event not found.", "audit_event_not_found"),
     );
 }
 

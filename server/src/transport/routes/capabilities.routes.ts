@@ -1,11 +1,14 @@
+import { z } from "zod";
 import {
   CAPABILITIES,
   CAPABILITY_LABELS,
+  type Capability,
   DEFAULT_CAPABILITIES,
   isCapability,
 } from "../../admin/capabilities";
 import type { AuthenticatedActor } from "../../auth/types";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const r = O.tagOp("Capabilities");
 const C = "/capabilities";
@@ -61,16 +64,19 @@ const defaultRows = () =>
     groups: {} as Record<string, boolean>,
   }));
 
-const mapRow = (row: CapabilityRowPort) => ({
-  id: row.capability,
+const mapRow = (
+  row: CapabilityRowPort & { teams?: Record<string, boolean> },
+) => ({
+  id: row.capability as Capability,
   title: row.title,
   description: row.description,
   default: row.default,
   organization: row.organization ?? null,
   roles: Object.fromEntries(
     Object.entries(row.roles ?? {}).map(([k, a]) => [toV2Role(k), a]),
-  ),
+  ) as { owner?: boolean; admin?: boolean; member?: boolean },
   groups: row.groups ?? {},
+  ...(row.teams !== undefined ? { teams: row.teams } : {}),
 });
 
 const mapChange = (c: CapabilityScopeChangePort) =>
@@ -94,9 +100,8 @@ export function createCapabilitiesRoutes(
       "admin_settings_unavailable",
     );
   const notFound = (c: O.OrgContext) =>
-    O.problem(
+    O.notFound(
       c,
-      404,
       "There is no such permission switch.",
       "capability_not_found",
     );
@@ -105,7 +110,7 @@ export function createCapabilitiesRoutes(
     .createApp()
     .get(
       C,
-      r("listCapabilities"),
+      r.list("listCapabilities", "capabilities", S.capabilitySchema),
       O.adminOnly("Only an admin can read the permission switches."),
       async (c) => {
         const ov = await enterprise.readOverview();
@@ -113,32 +118,26 @@ export function createCapabilitiesRoutes(
         const capabilities = rows
           .filter((x) => isCapability(x.capability))
           .map(mapRow);
-        return c.json({ capabilities, nextCursor: null }, 200);
+        return O.page(c, "capabilities", capabilities);
       },
     )
     .patch(
       `${C}/:capabilityId`,
-      r("updateCapability"),
+      r("updateCapability", S.updateCapabilityInputSchema, S.capabilitySchema),
       O.adminOnly("Only an admin can change a permission switch."),
       async (c) => {
         const capability = c.req.param("capabilityId");
         if (!isCapability(capability)) return notFound(c);
         const body = await O.readJsonObject(c);
         if (!body)
-          return O.problem(
-            c,
-            400,
-            "Send the levels to change.",
-            "invalid_body",
-          );
+          return O.badRequest(c, "Send the levels to change.", "invalid_body");
         if (
           body.teams &&
           typeof body.teams === "object" &&
           Object.keys(body.teams as Record<string, unknown>).length > 0
         )
-          return O.problem(
+          return O.badRequest(
             c,
-            400,
             "Teams aren't available on this server.",
             "teams_unavailable",
           );
@@ -187,20 +186,24 @@ export function createCapabilitiesRoutes(
     )
     .post(
       `${C}/batch-update`,
-      r("batchUpdateCapabilities"),
+      r(
+        "batchUpdateCapabilities",
+        S.batchCapabilitiesInputSchema,
+        z.object({ saved: z.array(S.rec) }),
+      ),
       O.adminOnly("Only an admin can change the permission switches."),
       async (c) => {
         if (!enterprise.hasControls()) return noAdmin(c);
         const body = await O.readJsonObject(c);
-        if (!Array.isArray(body?.changes)) return O.problem(c, 400, BAD_CHANGE);
+        if (!Array.isArray(body?.changes)) return O.badRequest(c, BAD_CHANGE);
         const changes: CapabilityScopeChangePort[] = [];
         for (const entry of body.changes) {
           if (!entry || typeof entry !== "object")
-            return O.problem(c, 400, BAD_CHANGE);
+            return O.badRequest(c, BAD_CHANGE);
           const rec = entry as Record<string, unknown>;
           const sk = rec.scopeKind;
           if (sk !== "organization" && sk !== "role" && sk !== "group")
-            return O.problem(c, 400, BAD_CHANGE);
+            return O.badRequest(c, BAD_CHANGE);
           const rawId =
             typeof rec.scopeId === "string" ? rec.scopeId.trim() : "";
           changes.push({
@@ -222,40 +225,47 @@ export function createCapabilitiesRoutes(
     )
     .post(
       `${C}/translate`,
-      r("translateCapabilityChanges"),
+      r("translateCapabilityChanges", z.object({ text: S.s }), S.rec),
       O.adminOnly("Only an admin can describe permission changes."),
       (c) => O.problem(c, 410, NL_GONE),
     )
     .post(
       `${C}/preview`,
-      r("previewCapabilityChanges"),
+      r("previewCapabilityChanges", S.batchCapabilitiesInputSchema, S.rec),
       O.adminOnly("Only an admin can preview permission changes."),
       (c) => O.problem(c, 410, NL_GONE),
     )
-    .get(`${P}/capabilities`, r("getPersonCapabilities"), async (c) => {
-      const res = O.resolvePersonId(c, c.req.param("personId"));
-      if (!res.ok) return res.response;
-      if (res.personId !== c.var.actor.id) {
-        const denied = O.requireOrgAdmin(
-          c,
-          "You can only read your own permissions.",
-        );
-        return (
-          denied ??
-          O.notAvailable(
+    .get(
+      `${P}/capabilities`,
+      r("getPersonCapabilities", S.callerCapabilitiesSchema),
+      async (c) => {
+        const res = O.resolvePersonId(c, c.req.param("personId"));
+        if (!res.ok) return res.response;
+        if (res.personId !== c.var.actor.id) {
+          const denied = O.requireOrgAdmin(
             c,
-            "Reading another member's permissions isn't available on this server.",
-          )
+            "You can only read your own permissions.",
+          );
+          return (
+            denied ??
+            O.notAvailable(
+              c,
+              "Reading another member's permissions isn't available on this server.",
+            )
+          );
+        }
+        return c.json(
+          await enterprise.readCallerCapabilities(c.var.actor.id),
+          200,
         );
-      }
-      return c.json(
-        await enterprise.readCallerCapabilities(c.var.actor.id),
-        200,
-      );
-    })
+      },
+    )
     .post(
       `${P}/stop-computers`,
-      r("stopPersonComputers"),
+      r(
+        "stopPersonComputers",
+        z.object({ stopped: S.sa, failed: z.array(z.unknown()) }),
+      ),
       O.adminOnly("Only an admin can stop a member's computers."),
       async (c) => {
         const res = O.resolvePersonId(c, c.req.param("personId"));

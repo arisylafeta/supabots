@@ -32,26 +32,25 @@ export function createSharedUseOps(store: SharedUseStore, audit?: AuditStore) {
       SharedUseOutcome<Awaited<ReturnType<SharedUseStore["decide"]>>>
     > {
       try {
-        const request = await store.decide({ id, by: actorId, decision });
-        if (audit) {
+        const req = await store.decide({ id, by: actorId, decision });
+        if (audit)
           await recordAuditEvent(audit, {
             eventType:
               decision === "approve"
                 ? "shared_use.approved"
                 : "shared_use.declined",
             targetType: "mcp_server",
-            targetId: request.serverId,
+            targetId: req.serverId,
             actorUserId: actorId,
             payload: {
-              bot: request.botId,
-              server: request.serverId,
-              request: request.id,
-              audience: request.proposed.audience,
-              outsideInput: request.proposed.outsideInput,
+              bot: req.botId,
+              server: req.serverId,
+              request: req.id,
+              audience: req.proposed.audience,
+              outsideInput: req.proposed.outsideInput,
             },
           });
-        }
-        return { ok: true, data: request };
+        return { ok: true, data: req };
       } catch (error) {
         if (error instanceof SharedUseRequestDecidedError)
           return fail(409, error.message);
@@ -86,7 +85,7 @@ export function createSharedUseOps(store: SharedUseStore, audit?: AuditStore) {
         requestedBy: actor.id,
         proposed: exposureOf(await store.botFacts(botId)),
       });
-      if (filed.created && audit) {
+      if (filed.created && audit)
         await recordAuditEvent(audit, {
           eventType: "shared_use.requested",
           targetType: "mcp_server",
@@ -94,7 +93,6 @@ export function createSharedUseOps(store: SharedUseStore, audit?: AuditStore) {
           actorUserId: actor.id,
           payload: { bot: botId, server: serverId, reason, request: filed.id },
         });
-      }
       return {
         ok: true,
         data: { id: filed.id, created: Boolean(filed.created) },
@@ -131,6 +129,14 @@ export function createSharedUseRoutes(
 ) {
   const routes = new Hono<{ Variables: AppVariables }>();
   const ops = createSharedUseOps(store, audit);
+  const reply = <T>(
+    c: Parameters<typeof requireAdmin>[0],
+    res: SharedUseOutcome<T>,
+    wrap?: (d: T) => unknown,
+  ) =>
+    res.ok
+      ? c.json(wrap ? wrap(res.data) : res.data)
+      : c.json({ error: res.detail }, res.status);
   routes.use("*", requireUser);
 
   routes.get(
@@ -139,31 +145,32 @@ export function createSharedUseRoutes(
       requireAdmin(c) ??
       c.json({ requests: await store.listRequests("pending") }),
   );
-  for (const decision of ["approve", "decline"] as const) {
+  for (const decision of ["approve", "decline"] as const)
     routes.post(`/:id/${decision}`, async (c) => {
-      const forbidden = requireAdmin(c);
-      if (forbidden) return forbidden;
-      const res = await ops.decide(c.var.actor.id, c.req.param("id"), decision);
-      return res.ok
-        ? c.json({ request: res.data })
-        : c.json({ error: res.detail }, res.status);
+      const denied = requireAdmin(c);
+      return (
+        denied ??
+        reply(
+          c,
+          await ops.decide(c.var.actor.id, c.req.param("id"), decision),
+          (request) => ({ request }),
+        )
+      );
     });
-  }
-  routes.post("/", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    const res = await ops.file(c.var.actor, body);
-    return res.ok
-      ? c.json(res.data)
-      : c.json({ error: res.detail }, res.status);
-  });
-  routes.get("/bot/:botId", async (c) => {
-    const res = await ops.forBot(c.var.actor, c.req.param("botId"));
-    return res.ok
-      ? c.json(res.data)
-      : c.json({ error: res.detail }, res.status);
-  });
+  routes.post("/", async (c) =>
+    reply(
+      c,
+      await ops.file(
+        c.var.actor,
+        (await c.req.json().catch(() => null)) as Record<
+          string,
+          unknown
+        > | null,
+      ),
+    ),
+  );
+  routes.get("/bot/:botId", async (c) =>
+    reply(c, await ops.forBot(c.var.actor, c.req.param("botId"))),
+  );
   return routes;
 }

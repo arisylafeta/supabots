@@ -2,17 +2,14 @@ import {
   classifyAgentStoreError,
   recordBotAudit,
 } from "../../agents/direct-helpers";
-import {
-  type BotLifecycleServices,
-  buildBotAttention,
-} from "../../agents/lifecycle-routes";
-import type { AgentProfileStore } from "../../agents/profile-store";
-import type { AuditStore } from "../../audit/sink";
-import type { PluginStore } from "../../plugins/store";
+import { buildBotAttention } from "../../agents/lifecycle-routes";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const r1 = O.tagOp("Bots");
 const r2 = O.tagOp("Follow-ups");
+const B = "/bots/:botId";
 
 const mapLifecycle = (
   botId: string,
@@ -24,15 +21,8 @@ const mapLifecycle = (
   notify: raw.notify,
 });
 
-export interface BotLifecycleRouteDeps {
-  coworker?: { lifecycle?: BotLifecycleServices };
-  auditStore?: AuditStore;
-  agentProfileStore?: AgentProfileStore;
-  pluginStore?: PluginStore;
-}
-
-/** Org-scoped Bot Lifecycle, Activity, Attention & Follow-ups routes (9 chained routes). */
-export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
+/** Org-scoped Bot Lifecycle, Activity, Attention & Follow-ups routes (10 chained routes). */
+export function createBotLifecycleTransportRoutes(deps: TransportDeps) {
   const svc = deps.coworker?.lifecycle;
   const auditStore = svc?.auditStore ?? deps.auditStore;
   const { agentProfileStore, pluginStore } = deps;
@@ -43,15 +33,14 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
   ) {
     if (!svc) return O.problem(c, 503, "Bot lifecycle is not available.");
     const botId = c.req.param("botId") ?? "";
-    if (!botId.trim()) return O.problem(c, 400, "A Bot id is required.");
+    if (!botId.trim()) return O.badRequest(c, "A Bot id is required.");
     const agent = await svc.profiles.get(c.var.actor, botId);
-    if (!agent) return O.problem(c, 404, "Couldn't find that Bot.");
-    return fn(svc, agent.id);
+    return agent ? fn(svc, agent.id) : O.notFound(c, "Couldn't find that Bot.");
   }
 
   return O.orgFactory
     .createApp()
-    .get("/bots/:botId/lifecycle", r1("getBotLifecycle"), (c) =>
+    .get(`${B}/lifecycle`, r1("getBotLifecycle", S.botLifecycleSchema), (c) =>
       withBot(c, async (s, id) =>
         c.json(
           mapLifecycle(id, await s.lifecycle.get(c.var.actor.id, id)),
@@ -59,7 +48,7 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
         ),
       ),
     )
-    .post("/bots/:botId/pause", r1("pauseBot"), (c) =>
+    .post(`${B}/pause`, r1("pauseBot", S.botPauseResponseSchema), (c) =>
       withBot(c, async (s, id) => {
         const stoppedTurns = await s.lifecycle.pause(c.var.actor.id, id);
         await recordBotAudit(auditStore, c.var.actor, "bot.paused", id, {
@@ -77,7 +66,7 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
         );
       }),
     )
-    .post("/bots/:botId/resume", r1("resumeBot"), (c) =>
+    .post(`${B}/resume`, r1("resumeBot", S.botLifecycleSchema), (c) =>
       withBot(c, async (s, id) => {
         await s.lifecycle.resume(c.var.actor.id, id);
         await recordBotAudit(auditStore, c.var.actor, "bot.resumed", id);
@@ -87,68 +76,69 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
         );
       }),
     )
-    .post("/bots/:botId/reset", r1("resetBot"), async (c) => {
-      const body = await O.readJsonObject(c);
-      if (typeof body?.validateOnly !== "boolean") {
-        return O.problem(c, 400, "Send validateOnly: true or false.");
-      }
-      const validateOnly = body.validateOnly;
-      return withBot(c, async (s, id) => {
-        if (validateOnly) {
-          return c.json(
-            {
-              validateOnly: true as const,
-              deleted: await s.reset.plan(c.var.actor.id, id),
-            },
-            200,
-          );
-        }
-        const deleted = await s.reset.execute(c.var.actor, id);
-        await recordBotAudit(auditStore, c.var.actor, "bot.reset", id, {
-          deleted,
+    .post(
+      `${B}/reset`,
+      r1("resetBot", S.botResetInputSchema, S.botResetResponseSchema),
+      async (c) => {
+        const body = await O.readJsonObject(c);
+        if (typeof body?.validateOnly !== "boolean")
+          return O.badRequest(c, "Send validateOnly: true or false.");
+        const validateOnly = body.validateOnly;
+        return withBot(c, async (s, id) => {
+          if (validateOnly)
+            return c.json(
+              {
+                validateOnly: true as const,
+                deleted: await s.reset.plan(c.var.actor.id, id),
+              },
+              200,
+            );
+          const deleted = await s.reset.execute(c.var.actor, id);
+          await recordBotAudit(auditStore, c.var.actor, "bot.reset", id, {
+            deleted,
+          });
+          return c.json({ validateOnly: false as const, deleted }, 200);
         });
-        return c.json({ validateOnly: false as const, deleted }, 200);
-      });
-    })
-    .get("/bots/:botId/activity", r1("getBotActivity"), (c) =>
+      },
+    )
+    .get(`${B}/activity`, r1("getBotActivity", S.botActivitySchema), (c) =>
       withBot(c, async (s, id) =>
         c.json(await s.activity.forBot(c.var.actor.id, id), 200),
       ),
     )
-    .post("/bots/:botId/stop-handoff", r1("stopBotHandoff", 204), async (c) => {
-      const body = await O.readJsonObject(c);
-      if (typeof body?.handoffId !== "string" || !body.handoffId.trim()) {
-        return O.problem(c, 400, "handoffId is required.");
-      }
-      const handoffId = body.handoffId;
-      return withBot(c, async (s, id) => {
-        const stopped = await s.activity.stopHandoff(
-          c.var.actor.id,
-          id,
-          handoffId,
-        );
-        if (!stopped)
-          return O.problem(
-            c,
-            404,
-            "That delegated task is not running or queued.",
+    .post(
+      `${B}/stop-handoff`,
+      r1("stopBotHandoff", 204, S.stopBotHandoffInputSchema),
+      async (c) => {
+        const body = await O.readJsonObject(c);
+        if (typeof body?.handoffId !== "string" || !body.handoffId.trim())
+          return O.badRequest(c, "handoffId is required.");
+        const handoffId = body.handoffId;
+        return withBot(c, async (s, id) => {
+          const stopped = await s.activity.stopHandoff(
+            c.var.actor.id,
+            id,
+            handoffId,
           );
-        await recordBotAudit(
-          auditStore,
-          c.var.actor,
-          "bot.handoff_stopped",
-          id,
-          {
-            hop: stopped.key,
-            to: stopped.toBotId,
-          },
-        );
-        return c.body(null, 204);
-      });
-    })
+          if (!stopped)
+            return O.notFound(
+              c,
+              "That delegated task is not running or queued.",
+            );
+          await recordBotAudit(
+            auditStore,
+            c.var.actor,
+            "bot.handoff_stopped",
+            id,
+            { hop: stopped.key, to: stopped.toBotId },
+          );
+          return c.body(null, 204);
+        });
+      },
+    )
     .get(
       "/people/:personId/bot-attention",
-      r1("listBotAttention"),
+      r1.list("listBotAttention", S.botAttentionSchema),
       async (c) => {
         const refused = O.selfOnly(c);
         if (refused) return refused;
@@ -168,29 +158,27 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
       },
     )
     .post(
-      "/bots/:botId/follow-ups/:followUpId/cancel",
-      r2("cancelFollowUp"),
+      `${B}/follow-ups/:followUpId/cancel`,
+      r2("cancelFollowUp", S.cancelledSchema),
       (c) =>
         !svc
           ? O.notAvailable(c, "Follow-ups aren't available on this deployment.")
-          : withBot(c, async (s, id) => {
-              const ok = await s.wakeUps.cancel(
+          : withBot(c, async (s, id) =>
+              (await s.wakeUps.cancel(
                 c.var.actor.id,
                 id,
                 c.req.param("followUpId"),
-              );
-              if (!ok)
-                return O.problem(
-                  c,
-                  404,
-                  "That follow-up has already run or was cancelled.",
-                );
-              return c.json({ cancelled: true }, 200);
-            }),
+              ))
+                ? c.json({ cancelled: true }, 200)
+                : O.notFound(
+                    c,
+                    "That follow-up has already run or was cancelled.",
+                  ),
+            ),
     )
     .post(
-      "/bots/:botId/report-decline",
-      r1("reportBotDecline", 204),
+      `${B}/report-decline`,
+      r1("reportBotDecline", 204, S.reportBotDeclineInputSchema),
       async (c) => {
         if (!agentProfileStore)
           return O.problem(
@@ -202,10 +190,9 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
         const body = await O.readJsonObject(c);
         const reason =
           typeof body?.reason === "string" ? body.reason.trim() : "";
-        if (!reason) return O.problem(c, 400, "A reason is required.");
-        if (!(await agentProfileStore.get(c.var.actor, botId))) {
-          return O.problem(c, 404, "Couldn't find that Bot.");
-        }
+        if (!reason) return O.badRequest(c, "A reason is required.");
+        if (!(await agentProfileStore.get(c.var.actor, botId)))
+          return O.notFound(c, "Couldn't find that Bot.");
         await recordBotAudit(auditStore, c.var.actor, "bot.declined", botId, {
           reason: reason.slice(0, 500),
           ...(typeof body?.request === "string" && body.request.trim()
@@ -216,15 +203,14 @@ export function createBotLifecycleTransportRoutes(deps: BotLifecycleRouteDeps) {
         return c.body(null, 204);
       },
     )
-    .get("/bots/:botId/handoff", r1("getBotHandoff"), async (c) => {
+    .get(`${B}/handoff`, r1("getBotHandoff", S.botHandoffSchema), async (c) => {
       if (!agentProfileStore)
         return O.problem(c, 503, "Bots are not available on this deployment.");
       const botId = c.req.param("botId");
-      if (!botId.trim()) return O.problem(c, 400, "A Bot id is required.");
+      if (!botId.trim()) return O.badRequest(c, "A Bot id is required.");
       try {
-        if (!(await agentProfileStore.get(c.var.actor, botId))) {
-          return O.problem(c, 404, "Couldn't find that Bot.");
-        }
+        if (!(await agentProfileStore.get(c.var.actor, botId)))
+          return O.notFound(c, "Couldn't find that Bot.");
         return c.json(
           {
             handoff: {

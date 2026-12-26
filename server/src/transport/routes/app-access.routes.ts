@@ -42,24 +42,20 @@ export function createAppAccessRoutes(deps: PluginTransportDeps) {
   return O.orgFactory
     .createApp()
     .get("/app-access-requests", r1("listAppAccessRequests"), async (c) => {
-      if (!accessSvc)
-        return c.json({ appAccessRequests: [], nextCursor: null }, 200);
+      if (!accessSvc) return O.page(c, "appAccessRequests", []);
       const rows = (await accessSvc.listAccessRequests(
         c.var.actor,
         c.req.query("appId"),
       )) as RawAccessRequest[];
-      return c.json(
-        { appAccessRequests: rows.map(mapAccessRequest), nextCursor: null },
-        200,
-      );
+      return O.page(c, "appAccessRequests", rows.map(mapAccessRequest));
     })
     .post("/app-access-requests", r1("createAppAccessRequest"), async (c) => {
       if (!accessSvc) return appsUnconfigured(c);
       const body = (await O.readJsonObject(c)) ?? {};
-      return forwardResponse<{ request: RawAccessRequest }>(
+      return forwardResponse(
         c,
         await accessSvc.createAccessRequest(c, body.botId, body.appId),
-        (d) => mapAccessRequest(d.request),
+        (d: { request: RawAccessRequest }) => mapAccessRequest(d.request),
       );
     })
     .delete(
@@ -83,11 +79,7 @@ export function createAppAccessRoutes(deps: PluginTransportDeps) {
       async (c) => {
         if (!accessSvc) return appsUnconfigured(c);
         const body = (await O.readJsonObject(c)) ?? {};
-        return forwardResponse<{
-          request: RawAccessRequest;
-          enabled?: boolean;
-          granted?: string[];
-        }>(
+        return forwardResponse(
           c,
           await accessSvc.approveAccessRequest(
             c,
@@ -118,14 +110,10 @@ export function createAppAccessRoutes(deps: PluginTransportDeps) {
       r2("listSharedUseRequests"),
       O.adminOnly("Only an admin can read shared-use requests."),
       async (c) =>
-        c.json(
-          {
-            sharedUseRequests: sharedUse
-              ? await sharedUse.listRequests("pending")
-              : [],
-            nextCursor: null,
-          },
-          200,
+        O.page(
+          c,
+          "sharedUseRequests",
+          sharedUse ? await sharedUse.listRequests("pending") : [],
         ),
     )
     .post("/shared-use-requests", r2("createSharedUseRequest"), async (c) => {

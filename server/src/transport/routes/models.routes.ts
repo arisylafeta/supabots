@@ -1,20 +1,29 @@
+import { z } from "zod";
 import * as O from "../org";
+import type {
+  AiConnectionDto,
+  ModelCatalogueDto,
+  ModelChoiceDto,
+} from "../schemas";
+import * as S from "../schemas";
 
 const r1 = O.tagOp("Models");
 const r2 = O.tagOp("Linked accounts");
+const viewQuery = z.object({ view: z.enum(["offered", "all"]).optional() });
+const LINKED_TITLES = { slack: "Slack", github: "GitHub" } as const;
 
-const LINKED_TITLES: Record<string, string> = {
-  slack: "Slack",
-  github: "GitHub",
-};
+export type ModelCatalogueSource = Omit<
+  ModelCatalogueDto,
+  "choosable" | "listed"
+> & { choosable?: boolean; listed?: boolean };
 
 export interface ModelChoicesPort {
-  read(userId: string, conversationId: string): Promise<unknown>;
+  read(userId: string, conversationId: string): Promise<ModelChoiceDto>;
   save(
     userId: string,
     conversationId: string,
     pick: { model: string | null; effort: string | null },
-  ): Promise<unknown>;
+  ): Promise<ModelChoiceDto>;
 }
 
 export interface ModelsRouteDeps {
@@ -23,7 +32,10 @@ export interface ModelsRouteDeps {
   hasGithubIdentityCallback?: boolean;
   coworker?: {
     delivery?: { hasSlackIdentity?: boolean };
-    models?: { read(): Promise<unknown>; available(): Promise<unknown> };
+    models?: {
+      read(): Promise<ModelCatalogueSource>;
+      available(): Promise<ModelCatalogueSource>;
+    };
     modelChoices?: ModelChoicesPort;
   };
 }
@@ -38,8 +50,8 @@ export function createModelsRoutes(deps: ModelsRouteDeps) {
   );
 
   async function runChoice(
-    c: Parameters<typeof O.readJsonObject>[0],
-    fn: (choices: ModelChoicesPort) => Promise<unknown>,
+    c: O.OrgContext,
+    fn: (choices: ModelChoicesPort) => Promise<ModelChoiceDto>,
   ) {
     const choices = deps.coworker?.modelChoices;
     if (!choices) return O.problem(c, 503, "Model selection is not available.");
@@ -55,34 +67,40 @@ export function createModelsRoutes(deps: ModelsRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get("/model-catalogue", r1("getModelCatalogue"), async (c) => {
-      const cat = deps.coworker?.models;
-      if (!cat) return O.problem(c, 503, "Model catalogue is not available.");
-      const viewAll = c.req.query("view") === "all";
-      if (viewAll) {
-        const denied = O.requireOrgAdmin(
-          c,
-          "Only an admin can view all models.",
+    .get(
+      "/model-catalogue",
+      r1.list("getModelCatalogue", S.modelCatalogueSchema, viewQuery),
+      async (c) => {
+        const cat = deps.coworker?.models;
+        if (!cat) return O.problem(c, 503, "Model catalogue is not available.");
+        const viewAll = c.req.query("view") === "all";
+        if (viewAll) {
+          const denied = O.requireOrgAdmin(
+            c,
+            "Only an admin can view all models.",
+          );
+          if (denied) return denied;
+        }
+        const data = viewAll ? await cat.available() : await cat.read();
+        const models = Array.isArray(data.models) ? data.models : [];
+        const choosable = data.choosable ?? models.length > 1;
+        return c.json(
+          {
+            provider: data.provider,
+            source: data.source,
+            exposure: data.exposure,
+            default: data.default,
+            models,
+            choosable,
+            listed: data.listed ?? (choosable || models.length > 1),
+          },
+          200,
         );
-        if (denied) return denied;
-      }
-      const data = (
-        viewAll ? await cat.available() : await cat.read()
-      ) as Record<string, unknown>;
-      const models = Array.isArray(data.models) ? data.models : [];
-      const choosable =
-        typeof data.choosable === "boolean"
-          ? data.choosable
-          : models.length > 1;
-      const listed =
-        typeof data.listed === "boolean"
-          ? data.listed
-          : choosable || models.length > 1;
-      return c.json({ ...data, choosable, listed }, 200);
-    })
+      },
+    )
     .get(
       "/people/:personId/model-choices/:conversationId",
-      r1("getModelChoice"),
+      r1("getModelChoice", S.modelChoiceSchema),
       O.selfOnlyMw,
       (c) =>
         runChoice(c, (ch) =>
@@ -91,18 +109,20 @@ export function createModelsRoutes(deps: ModelsRouteDeps) {
     )
     .put(
       "/people/:personId/model-choices/:conversationId",
-      r1("replaceModelChoice"),
+      r1(
+        "replaceModelChoice",
+        S.replaceModelChoiceInputSchema,
+        S.modelChoiceSchema,
+      ),
       O.selfOnlyMw,
       async (c) => {
         const body = await O.readJsonObject(c);
-        const picked = body?.model;
-        const effort = body?.effort ?? null;
+        const [picked, effort] = [body?.model, body?.effort ?? null];
         if (picked !== null && (typeof picked !== "string" || !picked.trim()))
-          return O.problem(c, 400, "Send a model id, or null for the default.");
+          return O.badRequest(c, "Send a model id, or null for the default.");
         if (effort !== null && (typeof effort !== "string" || !effort.trim()))
-          return O.problem(
+          return O.badRequest(
             c,
-            400,
             "Send an effort, or null for the model's own.",
           );
         return runChoice(c, (ch) =>
@@ -115,55 +135,64 @@ export function createModelsRoutes(deps: ModelsRouteDeps) {
     )
     .get(
       "/ai-connection",
-      r1("getAiConnection"),
+      r1("getAiConnection", S.aiConnectionSchema),
       O.adminOnly("Only an admin can view AI connection settings."),
       async (c) => {
-        const cat = deps.coworker?.models
-          ? ((await deps.coworker.models.read().catch(() => null)) as {
-              provider?: string | null;
-              default?: string | null;
-            } | null)
-          : null;
-        const provider = cat?.provider ?? null;
+        const cat = await deps.coworker?.models?.read().catch(() => null);
+        const parsed = S.aiConnectionProviderSchema.safeParse(cat?.provider);
         const model = cat?.default ?? null;
-        const ready = Boolean(provider && model);
-        return c.json(
-          {
-            provider,
-            login: null,
-            model,
-            endpointHost: null,
-            keySet: ready,
-            ready,
-            source: "environment" as const,
-            editable: false,
-            saved: [],
-            changedAt: null,
-          },
-          200,
-        );
+        const ready = Boolean(cat?.provider && model);
+        const payload: AiConnectionDto = {
+          provider: parsed.success ? parsed.data : null,
+          login: null,
+          model,
+          endpointHost: null,
+          keySet: ready,
+          ready,
+          source: "environment",
+          editable: false,
+          saved: [],
+          changedAt: null,
+        };
+        return c.json(payload, 200);
       },
     )
-    .put("/ai-connection", r1("replaceAiConnection"), (c) =>
-      O.problem(
-        c,
-        501,
-        "AI connection is configured via deployment environment variables.",
-        "ai_connection_not_editable",
+    .put(
+      "/ai-connection",
+      r1(
+        "replaceAiConnection",
+        S.aiConnectionInputSchema,
+        S.aiConnectionSchema,
       ),
+      (c) =>
+        O.problem(
+          c,
+          501,
+          "AI connection is configured via deployment environment variables.",
+          "ai_connection_not_editable",
+        ),
     )
-    .get("/linked-account-providers", r2("listLinkedAccountProviders"), (c) => {
-      if (!deps.identity) {
-        return c.json({ linkedAccountProviders: [], nextCursor: null }, 200);
-      }
-      const enabled = Object.entries({
-        slack: slackLinking,
-        github: githubLinking,
-      })
-        .filter(([, on]) => on)
-        .map(([id]) => ({ id, title: LINKED_TITLES[id] ?? id }));
-      return c.json({ linkedAccountProviders: enabled, nextCursor: null }, 200);
-    });
+    .get(
+      "/linked-account-providers",
+      r2.list(
+        "listLinkedAccountProviders",
+        "linkedAccountProviders",
+        S.linkedAccountProviderSchema,
+      ),
+      (c) => {
+        const ids: Array<"slack" | "github"> = deps.identity
+          ? [
+              ...(slackLinking ? (["slack"] as const) : []),
+              ...(githubLinking ? (["github"] as const) : []),
+            ]
+          : [];
+        return O.page(
+          c,
+          "linkedAccountProviders",
+          ids.map((id) => ({ id, title: LINKED_TITLES[id] })),
+        );
+      },
+    );
 }
 
 export type ModelsRoutes = ReturnType<typeof createModelsRoutes>;

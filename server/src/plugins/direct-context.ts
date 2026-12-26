@@ -25,22 +25,36 @@ export interface DirectPluginDeps {
   };
 }
 
+export type DirectErrorStatus = 400 | 403 | 404 | 409 | 413 | 429 | 502 | 503;
+export type DirectFailure = {
+  ok: false;
+  status: DirectErrorStatus;
+  error: string;
+  code?: string;
+  extra?: Record<string, unknown>;
+};
 export type DirectOutcome<T> =
   | { ok: true; data: T; status?: 200 | 201 | 204 }
-  | {
-      ok: false;
-      status: 400 | 403 | 404 | 409 | 413 | 429 | 502 | 503;
-      error: string;
-      code?: string;
-      extra?: Record<string, unknown>;
-    };
+  | DirectFailure;
+
+export const pluginFail = (
+  status: DirectErrorStatus,
+  error: string,
+  extra?: { code?: string; extra?: Record<string, unknown> },
+): DirectFailure => ({ ok: false, status, error, ...extra });
+
+export const adminDenied = (error = "Only an admin can do this.") =>
+  pluginFail(403, error, { code: "admin_only" });
+
+export const errJson = (error: string, status: number) =>
+  Response.json({ error }, { status });
 
 export function sendDirectOutcome<T>(
   context: Context,
   outcome: DirectOutcome<T>,
   okOverride?: Record<string, unknown>,
 ) {
-  if (!outcome.ok) {
+  if (!outcome.ok)
     return context.json(
       {
         error: outcome.error,
@@ -49,7 +63,6 @@ export function sendDirectOutcome<T>(
       },
       outcome.status,
     );
-  }
   return context.json(
     okOverride ?? outcome.data,
     outcome.status === 201 ? 201 : 200,
@@ -60,29 +73,10 @@ export function buildPluginContext(deps: DirectPluginDeps): PluginRouteContext {
   const { store, canUseBot, connect, composio, shared } = deps;
   const activeProvider: BrokerProvider =
     store.brokerProvider ?? composio?.provider ?? "composio";
-  const activeVendor = BROKERED_PROFILE[activeProvider].vendor;
-  const appOfUrl = (url: string): string | null =>
-    toolkitOfFor(activeProvider, url);
-  const actorEmail = (context: { var: AppVariables }) =>
-    context.var.actor?.email ?? "unknown";
   const skillActor = (context: { var: AppVariables }) => ({
     id: context.var.actor.id,
     isAdmin: context.var.actor.role === "admin",
   });
-  async function skillRefusal(
-    context: { var: AppVariables },
-    slug: string,
-  ): Promise<string | null> {
-    const actor = skillActor(context);
-    if (actor.isAdmin) return null;
-    const owner = await store.skillOwner(slug);
-    if (owner === undefined) return null;
-    if (owner === null) {
-      return `${slug} belongs to everyone. Only an admin can change it.`;
-    }
-    return owner === actor.id ? null : `${slug} is somebody else's skill.`;
-  }
-
   return {
     routes: new Hono<{ Variables: AppVariables }>(),
     store,
@@ -92,10 +86,20 @@ export function buildPluginContext(deps: DirectPluginDeps): PluginRouteContext {
     composio,
     shared,
     activeProvider,
-    activeVendor,
-    appOfUrl,
-    actorEmail,
+    activeVendor: BROKERED_PROFILE[activeProvider].vendor,
+    appOfUrl: (url: string) => toolkitOfFor(activeProvider, url),
+    actorEmail: (c: { var: AppVariables }) => c.var.actor?.email ?? "unknown",
     skillActor,
-    skillRefusal,
+    skillRefusal: async (context: { var: AppVariables }, slug: string) => {
+      const actor = skillActor(context);
+      if (actor.isAdmin) return null;
+      const owner = await store.skillOwner(slug);
+      if (owner === undefined) return null;
+      return owner === null
+        ? `${slug} belongs to everyone. Only an admin can change it.`
+        : owner === actor.id
+          ? null
+          : `${slug} is somebody else's skill.`;
+    },
   };
 }

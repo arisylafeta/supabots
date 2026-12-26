@@ -10,9 +10,11 @@ import {
 } from "./catalogue";
 import { vendorSentence } from "./composio";
 import {
+  adminDenied,
   buildPluginContext,
   type DirectOutcome,
   type DirectPluginDeps,
+  pluginFail,
 } from "./direct-context";
 import { redirectUriFor } from "./oauth";
 import { ALWAYS_ON_REFUSAL, isAlwaysOn } from "./personal-defaults";
@@ -32,7 +34,6 @@ import {
 } from "./store";
 
 export function createDirectPluginAppsService(deps: DirectPluginDeps) {
-  const ctx = buildPluginContext(deps);
   const {
     store,
     connect,
@@ -43,45 +44,50 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
     appOfUrl,
     actorEmail,
     skillActor,
-  } = ctx;
-  const adminDenied = (error = "Only an admin can do this.") =>
-    ({ ok: false, status: 403, code: "admin_only", error }) as const;
+  } = buildPluginContext(deps);
+
   const mapCatalogErr = (error: unknown): DirectOutcome<never> => {
     if (
       error instanceof CatalogueEntryUnknownError ||
       error instanceof CustomServerRefusedError
     )
-      return { ok: false, status: 400, error: error.message };
+      return pluginFail(400, error.message);
     if (isDeploymentFault(error))
-      return { ok: false, status: 409, error: deploymentFaultSentence(error) };
+      return pluginFail(409, deploymentFaultSentence(error));
     throw error;
   };
+  const optNonEmpty = (v: unknown) =>
+    v === undefined
+      ? { ok: true as const, value: undefined }
+      : typeof v === "string" && v.trim()
+        ? { ok: true as const, value: v.trim() }
+        : { ok: false as const };
 
   return {
     async readPlugins(actor: AppVariables["actor"]) {
       const servers = await store.listServers();
-      const added = new Set(servers.map((server) => server.id));
+      const added = new Set(servers.map((s) => s.id));
       const skills =
         typeof store.listSkills === "function"
           ? await store.listSkills(skillActor({ var: { actor } }))
           : [];
       return {
         catalogue: CATALOGUE.filter(
-          (entry) => offeredHere(entry) || added.has(entry.key),
-        ).map((entry) => ({
-          key: entry.key,
-          title: entry.title,
-          vendor: entry.vendor,
-          summary: summaryFor(entry),
-          docsUrl: entry.docsUrl,
-          auth: entry.auth.kind,
-          perInstance: entry.host === null,
+          (e) => offeredHere(e) || added.has(e.key),
+        ).map((e) => ({
+          key: e.key,
+          title: e.title,
+          vendor: e.vendor,
+          summary: summaryFor(e),
+          docsUrl: e.docsUrl,
+          auth: e.auth.kind,
+          perInstance: e.host === null,
           oneStep:
-            entry.host !== null &&
-            (entry.auth.kind === "none" ||
-              entry.auth.kind === "builtin" ||
-              (entry.auth.kind === "user-oauth" &&
-                entry.auth.clientRegistration === "dynamic")),
+            e.host !== null &&
+            (e.auth.kind === "none" ||
+              e.auth.kind === "builtin" ||
+              (e.auth.kind === "user-oauth" &&
+                e.auth.clientRegistration === "dynamic")),
         })),
         botsMayCallBack: connect?.botsMayCallBack === true,
         composioConfigured: Boolean(composio),
@@ -101,12 +107,12 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
     ): Promise<
       DirectOutcome<{ apps: Array<BrokerApp & { enabled: boolean }> }>
     > {
-      if (actor.role !== "admin")
-        return adminDenied("Only an admin can browse the wider app directory.");
-      return listComposioDirectoryApps(
-        { store, composio, activeProvider, appOfUrl },
-        search,
-      );
+      return actor.role !== "admin"
+        ? adminDenied("Only an admin can browse the wider app directory.")
+        : listComposioDirectoryApps(
+            { store, composio, activeProvider, appOfUrl },
+            search,
+          );
     },
 
     async addCatalogueServer(
@@ -114,35 +120,17 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
       body: { key: string; instanceHost?: unknown; credentialId?: unknown },
     ): Promise<DirectOutcome<{ server: ServerRecord }>> {
       if (actor.role !== "admin") return adminDenied();
-      if (
-        body.instanceHost !== undefined &&
-        (typeof body.instanceHost !== "string" || !body.instanceHost.trim())
-      )
-        return {
-          ok: false,
-          status: 400,
-          error: "An instance host must be a non-empty string.",
-        };
-      if (
-        body.credentialId !== undefined &&
-        (typeof body.credentialId !== "string" || !body.credentialId.trim())
-      )
-        return {
-          ok: false,
-          status: 400,
-          error: "A credential id must be a non-empty string.",
-        };
+      const host = optNonEmpty(body.instanceHost);
+      if (!host.ok)
+        return pluginFail(400, "An instance host must be a non-empty string.");
+      const cred = optNonEmpty(body.credentialId);
+      if (!cred.ok)
+        return pluginFail(400, "A credential id must be a non-empty string.");
       try {
         const server = await store.addServer({
           key: body.key,
-          instanceHost:
-            typeof body.instanceHost === "string"
-              ? body.instanceHost.trim()
-              : undefined,
-          credentialId:
-            typeof body.credentialId === "string"
-              ? body.credentialId.trim()
-              : undefined,
+          instanceHost: host.value,
+          credentialId: cred.value,
           by: actorEmail({ var: { actor } }),
         });
         return { ok: true, status: 201, data: { server } };
@@ -156,14 +144,14 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
       slug: string,
     ): Promise<DirectOutcome<{ server: ServerRecord }>> {
       if (actor.role !== "admin") return adminDenied();
-      const outcome = await enableComposioApp(
+      const out = await enableComposioApp(
         { store, composio, activeProvider, activeVendor },
         slug,
         actorEmail({ var: { actor } }),
       );
-      return outcome.ok
-        ? { ok: true, status: 201, data: { server: outcome.server } }
-        : { ok: false, status: outcome.status, error: outcome.error };
+      return out.ok
+        ? { ok: true, status: 201, data: { server: out.server } }
+        : pluginFail(out.status, out.error);
     },
 
     async removeServer(
@@ -171,22 +159,16 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
       serverId: string,
     ): Promise<DirectOutcome<null>> {
       if (actor.role !== "admin") return adminDenied();
-      if (isAlwaysOn(serverId))
-        return { ok: false, status: 403, error: ALWAYS_ON_REFUSAL };
+      if (isAlwaysOn(serverId)) return pluginFail(403, ALWAYS_ON_REFUSAL);
       const wasShared =
         shared !== undefined &&
         (await store.serverAddress(serverId))?.accountMode === "shared";
       try {
         await store.removeServer(serverId, actorEmail({ var: { actor } }));
       } catch (error) {
-        if (isDeploymentFault(error)) {
-          return {
-            ok: false,
-            status: 409,
-            error: deploymentFaultSentence(error),
-          };
-        }
-        if (brokerSentence(error) === null && vendorSentence(error) === null) {
+        if (isDeploymentFault(error))
+          return pluginFail(409, deploymentFaultSentence(error));
+        if (brokerSentence(error) === null && vendorSentence(error) === null)
           console.error(
             JSON.stringify({
               type: "mcp-server-not-removed",
@@ -194,16 +176,14 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
               error: reasonWithoutStatement(error),
             }),
           );
-        }
-        const refusal = brokerRefusal(
+        const r = brokerRefusal(
           error,
           `Couldn't finish removing this app, and no reason was given. It's still here. Press Remove again. It's safe to repeat. Check ${BROKERED_PROFILE[activeProvider].envVar} if it keeps happening.`,
         );
-        return { ok: false, status: refusal.status, error: refusal.error };
+        return pluginFail(r.status, r.error);
       }
-      if (wasShared) {
+      if (wasShared)
         await shared?.modes.forgetRule(serverId, actor.id).catch(() => {});
-      }
       return { ok: true, status: 204, data: null };
     },
 
@@ -220,7 +200,7 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
           isUserOAuth &&
           typeof store.connectionsFor === "function" &&
           (await store.connectionsFor(actor.id)).some(
-            (row) => row.serverId === serverId && !row.revoked,
+            (r) => r.serverId === serverId && !r.revoked,
           );
         if (!connected) return adminDenied();
       }
@@ -232,18 +212,15 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
           data: { server: servers.find((s) => s.id === serverId) },
         };
       } catch (error) {
-        if (error instanceof CatalogueEntryUnknownError) {
-          return { ok: false, status: 404, error: error.message };
-        }
-        if (isDeploymentFault(error)) {
-          return {
-            ok: false,
-            status: isAdmin ? 409 : 502,
-            error: isAdmin
+        if (error instanceof CatalogueEntryUnknownError)
+          return pluginFail(404, error.message);
+        if (isDeploymentFault(error))
+          return pluginFail(
+            isAdmin ? 409 : 502,
+            isAdmin
               ? deploymentFaultSentence(error)
               : "Couldn't refresh tools for this app right now. Ask an admin to check the server.",
-          };
-        }
+          );
         throw error;
       }
     },
@@ -255,42 +232,31 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
     ): Promise<DirectOutcome<unknown>> {
       if (actor.role !== "admin") return adminDenied();
       if (!shared)
-        return {
-          ok: false,
-          status: 503,
-          error: "Shared accounts are not available on this deployment.",
-        };
+        return pluginFail(
+          503,
+          "Shared accounts are not available on this deployment.",
+        );
       const mode = asAccountMode(body.mode);
-      if (!mode)
-        return { ok: false, status: 400, error: "Choose personal or shared." };
+      if (!mode) return pluginFail(400, "Choose personal or shared.");
       const row = await store.serverAddress(serverId);
-      if (!row || !appOfUrl(row.url)) {
-        return {
-          ok: false,
-          status: 400,
-          error: "That app is not reached through a broker.",
-        };
-      }
-      if (schemeKind(row.authScheme) === "none") {
-        return {
-          ok: false,
-          status: 400,
-          error: `${row.title} needs no account, so there is nothing to share.`,
-        };
-      }
+      if (!row || !appOfUrl(row.url))
+        return pluginFail(400, "That app is not reached through a broker.");
+      if (schemeKind(row.authScheme) === "none")
+        return pluginFail(
+          400,
+          `${row.title} needs no account, so there is nothing to share.`,
+        );
       const approvals: Record<string, SharedUseApproval> = {};
       if (body.approvals && typeof body.approvals === "object") {
         for (const [botId, value] of Object.entries(
           body.approvals as Record<string, unknown>,
         )) {
           const approval = asSharedUseApproval(value);
-          if (!approval) {
-            return {
-              ok: false,
-              status: 400,
-              error: `The approval for ${botId} is not one this deployment can read.`,
-            };
-          }
+          if (!approval)
+            return pluginFail(
+              400,
+              `The approval for ${botId} is not one this deployment can read.`,
+            );
           approvals[botId] = approval;
         }
       }
@@ -302,21 +268,19 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
           confirm: body.validateOnly !== true,
           approvals,
         });
-        if ("failures" in result) {
-          return {
-            ok: false,
-            status: 502,
-            error: result.failures.map((f) => f.error).join(" "),
-            extra: result as Record<string, unknown>,
-          };
-        }
+        if ("failures" in result)
+          return pluginFail(
+            502,
+            result.failures.map((f) => f.error).join(" "),
+            { extra: { ...result } },
+          );
         return { ok: true, data: result };
       } catch (error) {
-        const refusal = brokerRefusal(
+        const r = brokerRefusal(
           error,
           "The switch did not finish, and nothing was changed.",
         );
-        return { ok: false, status: refusal.status, error: refusal.error };
+        return pluginFail(r.status, r.error);
       }
     },
 
@@ -332,11 +296,10 @@ export function createDirectPluginAppsService(deps: DirectPluginDeps) {
         !body.clientId.trim() ||
         !body.clientSecret.trim()
       )
-        return {
-          ok: false,
-          status: 400,
-          error: "A client id and a client secret are both required.",
-        };
+        return pluginFail(
+          400,
+          "A client id and a client secret are both required.",
+        );
       try {
         await store.registerOAuthClient({
           serverId,

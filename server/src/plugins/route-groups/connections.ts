@@ -10,11 +10,11 @@ import type { PluginRouteContext } from "./context";
 export function mountConnectionRoutes(ctx: PluginRouteContext) {
   const { routes, store, requireUser, connect } = ctx;
   const helpers = createConnectionRouteHelpers(ctx);
-  const service = createDirectPluginConnectionsService(ctx);
+  const svc = createDirectPluginConnectionsService(ctx);
 
-  routes.get("/connections", requireUser, async (context) =>
-    context.json({
-      connections: await service.listAll(context.var.actor),
+  routes.get("/connections", requireUser, async (c) =>
+    c.json({
+      connections: await svc.listAll(c.var.actor),
       redirectUri: connect?.publicUrl
         ? redirectUriFor(connect.publicUrl)
         : null,
@@ -23,50 +23,43 @@ export function mountConnectionRoutes(ctx: PluginRouteContext) {
 
   mountConnectRoute(ctx, helpers);
 
-  routes.get("/servers/:id/grants", requireUser, (context) =>
-    service.authorizations(context, context.req.param("id")),
+  routes.get("/servers/:id/grants", requireUser, (c) =>
+    svc.authorizations(c, c.req.param("id")),
   );
-  routes.post("/servers/:id/connection/confirm", requireUser, (context) =>
-    service.confirm(context, context.req.param("id")),
+  routes.post("/servers/:id/connection/confirm", requireUser, (c) =>
+    svc.confirm(c, c.req.param("id")),
   );
-  routes.post("/servers/:id/connection/recheck", requireUser, (context) =>
-    service.recheck(context, context.req.param("id")),
+  routes.post("/servers/:id/connection/recheck", requireUser, (c) =>
+    svc.recheck(c, c.req.param("id")),
   );
-  routes.delete("/servers/:id/connection", requireUser, (context) =>
-    service.disconnect(context, context.req.param("id")),
+  routes.delete("/servers/:id/connection", requireUser, (c) =>
+    svc.disconnect(c, c.req.param("id")),
   );
-  routes.get("/servers/:id/connection/siblings", requireUser, (context) =>
-    service.disconnectPreview(context, context.req.param("id")),
+  routes.get("/servers/:id/connection/siblings", requireUser, (c) =>
+    svc.disconnectPreview(c, c.req.param("id")),
   );
 
   mountConnectionAccountRoutes(ctx, helpers);
 
-  routes.post("/servers/:id/authorize", requireUser, async (context) => {
-    const body = (await context.req.json().catch(() => null)) as Record<
-      string,
-      unknown
-    > | null;
-    return service.authorize(context, context.req.param("id"), body);
-  });
+  routes.post("/servers/:id/authorize", requireUser, async (c) =>
+    svc.authorize(
+      c,
+      c.req.param("id"),
+      (await c.req.json().catch(() => null)) as Record<string, unknown> | null,
+    ),
+  );
 
-  routes.delete("/servers/:id/authorize", requireUser, async (context) => {
-    const serverId = context.req.param("id");
-    const actorId = context.var.actor.id;
+  routes.delete("/servers/:id/authorize", requireUser, async (c) => {
+    const serverId = c.req.param("id");
+    const actorId = c.var.actor.id;
     const attempt = await store.authorizationAttemptFor(actorId);
-    if (attempt && attempt.serverId === serverId) {
-      const cancelled = await store.discardAuthorizationAttempt({
-        actorId,
-        createdAt: attempt.createdAt,
-      });
-      if (cancelled) {
+    if (attempt?.serverId === serverId) {
+      const ref = { actorId, createdAt: attempt.createdAt };
+      const cancelled = await store.discardAuthorizationAttempt(ref);
+      if (cancelled)
         await store.recordAuthorizationCancelled({ actorId, attempt });
-      } else if (
-        (await store.settledAuthorizationOutcome({
-          actorId,
-          createdAt: attempt.createdAt,
-        })) === "completed"
-      ) {
-        return context.json(
+      else if ((await store.settledAuthorizationOutcome(ref)) === "completed") {
+        return c.json(
           {
             error:
               "That authorization finished before it could be cancelled, so the account is connected. Disconnect it if you didn't mean to connect it.",
@@ -74,16 +67,12 @@ export function mountConnectionRoutes(ctx: PluginRouteContext) {
           409,
         );
       }
-      return context.json({ cancelled });
+      return c.json({ cancelled });
     }
-    const resolved = await helpers.brokeredAccountFor(context, serverId);
-    if (resolved.refusal) {
-      return context.json(
-        { error: resolved.refusal.error },
-        resolved.refusal.status,
-      );
-    }
-    return context.json({ cancelled: false });
+    const { refusal } = await helpers.brokeredAccountFor(c, serverId);
+    return refusal
+      ? c.json({ error: refusal.error }, refusal.status)
+      : c.json({ cancelled: false });
   });
 
   mountVerifyRoute(ctx, helpers);

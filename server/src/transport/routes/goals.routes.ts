@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { AuthenticatedActor } from "../../auth/types";
 import {
+  type Responsibility,
   ResponsibilityNotFoundError,
   ResponsibilityRefusedError,
   type ResponsibilityStore,
 } from "../../responsibilities/types";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route = O.tagOp("Goals");
+const G = "/goals/:goalId";
 const GOAL_FIELDS = [
   "title",
   "instruction",
@@ -17,26 +20,16 @@ const GOAL_FIELDS = [
   "endsWhenMet",
 ] as const;
 
-function pickFields(
-  body: Record<string, unknown> | null,
-  keys: readonly string[],
-  rename: Record<string, string> = {},
-) {
-  const out: Record<string, unknown> = {};
-  if (body)
-    for (const k of keys)
-      if (body[k] !== undefined) out[rename[k] ?? k] = body[k];
-  return out;
-}
-
-const toGoal = (row: object) => {
-  const {
-    agentId,
-    channelId,
-    ownerUserId: _o,
-    ...rest
-  } = row as Record<string, unknown>;
-  return { ...rest, botId: agentId, conversationId: channelId };
+const toGoal = (row: Responsibility) => {
+  const { agentId, channelId, ownerUserId: _o, ...rest } = row;
+  return {
+    ...rest,
+    botId: agentId,
+    conversationId: channelId,
+    createdAt: O.toIsoString(row.createdAt) ?? O.EPOCH_ISO,
+    updatedAt: O.toIsoString(row.updatedAt) ?? O.EPOCH_ISO,
+    completedAt: O.toIsoString(row.completedAt),
+  };
 };
 
 function toGoalRun(row: object) {
@@ -71,9 +64,9 @@ export const sharedAppsSpread = (raw: unknown): Record<string, unknown> =>
 
 export const mapGoalError = (c: O.OrgContext, err: unknown) =>
   err instanceof ResponsibilityNotFoundError
-    ? O.problem(c, 404, err.message)
+    ? O.notFound(c, err.message)
     : err instanceof ResponsibilityRefusedError
-      ? O.problem(c, 400, err.message)
+      ? O.badRequest(c, err.message)
       : O.problem(c, 503, "Goals are unavailable. Try again.");
 
 export interface GoalsRouteDeps {
@@ -105,12 +98,25 @@ export interface GoalsRouteDeps {
 /** Org-scoped Goals (Responsibilities) routes (9 chained routes). */
 export function createGoalsRoutes(deps: GoalsRouteDeps) {
   const resp = deps.coworker?.responsibilities;
-  const afterExposure = deps.afterExposure;
   const run = O.svcRunner(
     resp,
     "Goals aren't available on this deployment.",
     mapGoalError,
   );
+  const replyGoal = async (
+    c: O.OrgContext,
+    row: Responsibility,
+    status: 200 | 201,
+  ) =>
+    c.json(
+      {
+        goal: toGoal(row),
+        ...sharedAppsSpread(
+          await deps.afterExposure?.(c.var.actor, row.agentId),
+        ),
+      },
+      status,
+    );
   const transition = (
     c: O.OrgContext,
     status: "paused" | "active" | "completed",
@@ -132,107 +138,112 @@ export function createGoalsRoutes(deps: GoalsRouteDeps) {
 
   return O.orgFactory
     .createApp()
-    .get("/goals", route("listGoals"), (c) =>
+    .get("/goals", route.list("listGoals", "goals", S.goalSchema), (c) =>
       !resp
-        ? c.json({ goals: [], nextCursor: null }, 200)
+        ? O.page(c, "goals", [] as ReturnType<typeof toGoal>[])
         : run(c, async (r) =>
-            c.json(
-              {
-                goals: (await r.store.list(c.var.actor.id)).map(toGoal),
-                nextCursor: null,
-              },
-              200,
+            O.page(
+              c,
+              "goals",
+              (await r.store.list(c.var.actor.id)).map(toGoal),
             ),
           ),
     )
-    .post("/goals", route("createGoal", 201), (c) =>
-      run(c, async (r) => {
-        const created = await r.store.create(
-          c.var.actor.id,
-          pickFields(
-            await O.readJsonObject(c),
-            ["botId", "conversationId", ...GOAL_FIELDS],
-            { botId: "agentId", conversationId: "channelId" },
+    .post(
+      "/goals",
+      route("createGoal", 201, S.createGoalInputSchema, S.goalResponseSchema),
+      (c) =>
+        run(c, async (r) =>
+          replyGoal(
+            c,
+            await r.store.create(
+              c.var.actor.id,
+              O.pickFields(
+                await O.readJsonObject(c),
+                ["botId", "conversationId", ...GOAL_FIELDS],
+                { botId: "agentId", conversationId: "channelId" },
+              ),
+            ),
+            201,
           ),
-        );
-        const sharedApps = await afterExposure?.(c.var.actor, created.agentId);
-        return c.json(
-          { goal: toGoal(created), ...sharedAppsSpread(sharedApps) },
-          201,
-        );
-      }),
+        ),
     )
-    .patch("/goals/:goalId", route("updateGoal"), (c) =>
-      run(c, async (r) => {
-        const updated = await r.store.update(
-          c.var.actor.id,
-          c.req.param("goalId"),
-          pickFields(await O.readJsonObject(c), GOAL_FIELDS),
-        );
-        const sharedApps = await afterExposure?.(c.var.actor, updated.agentId);
-        return c.json(
-          { goal: toGoal(updated), ...sharedAppsSpread(sharedApps) },
-          200,
-        );
-      }),
+    .patch(
+      G,
+      route("updateGoal", S.updateGoalInputSchema, S.goalResponseSchema),
+      (c) =>
+        run(c, async (r) =>
+          replyGoal(
+            c,
+            await r.store.update(
+              c.var.actor.id,
+              c.req.param("goalId"),
+              O.pickFields(await O.readJsonObject(c), GOAL_FIELDS),
+            ),
+            200,
+          ),
+        ),
     )
-    .delete("/goals/:goalId", route("deleteGoal", 204), (c) =>
+    .delete(G, route("deleteGoal", 204), (c) =>
       run(c, async (r) => {
         await r.store.delete(c.var.actor.id, c.req.param("goalId"));
         return c.body(null, 204);
       }),
     )
-    .post("/goals/:goalId/pause", route("pauseGoal"), (c) =>
+    .post(`${G}/pause`, route("pauseGoal", S.goalResponseSchema), (c) =>
       transition(c, "paused"),
     )
-    .post("/goals/:goalId/resume", route("resumeGoal"), (c) =>
+    .post(`${G}/resume`, route("resumeGoal", S.goalResponseSchema), (c) =>
       transition(c, "active"),
     )
-    .post("/goals/:goalId/complete", route("completeGoal"), (c) =>
+    .post(`${G}/complete`, route("completeGoal", S.goalResponseSchema), (c) =>
       transition(c, "completed"),
     )
-    .post("/goals/:goalId/run", route("runGoal", 202), (c) =>
-      run(c, async (r) => {
-        const id = c.req.param("goalId");
-        const goal = await r.store.get(c.var.actor.id, id);
-        if (goal.status !== "active")
-          return O.problem(
-            c,
-            400,
-            `This goal is ${goal.status}. Resume it before running it.`,
+    .post(
+      `${G}/run`,
+      route("runGoal", { status: 202, res: S.runGoalResSchema }),
+      (c) =>
+        run(c, async (r) => {
+          const id = c.req.param("goalId");
+          const goal = await r.store.get(c.var.actor.id, id);
+          if (goal.status !== "active")
+            return O.badRequest(
+              c,
+              `This goal is ${goal.status}. Resume it before running it.`,
+            );
+          const ev = await r.engine.ingest({
+            ownerUserId: c.var.actor.id,
+            responsibilityId: id,
+            source: "manual",
+            externalId: randomUUID(),
+            type: "requested",
+            payload: {},
+          });
+          return c.json(
+            {
+              eventId: String(ev.eventId),
+              duplicate: Boolean(ev.duplicate),
+              runIds: Array.isArray(ev.runIds) ? (ev.runIds as string[]) : [],
+            },
+            202,
           );
-        const ev = await r.engine.ingest({
-          ownerUserId: c.var.actor.id,
-          responsibilityId: id,
-          source: "manual",
-          externalId: randomUUID(),
-          type: "requested",
-          payload: {},
-        });
-        return c.json(
-          {
-            eventId: String(ev.eventId),
-            duplicate: Boolean(ev.duplicate),
-            runIds: Array.isArray(ev.runIds) ? ev.runIds : [],
-          },
-          202,
-        );
-      }),
+        }),
     )
-    .get("/goals/:goalId/runs", route("listGoalRuns"), (c) =>
-      !resp
-        ? c.json({ runs: [], nextCursor: null }, 200)
-        : run(c, async (r) =>
-            c.json(
-              {
-                runs: (
+    .get(
+      `${G}/runs`,
+      route.list("listGoalRuns", "runs", S.goalRunSchema),
+      (c) =>
+        !resp
+          ? O.page(c, "runs", [] as ReturnType<typeof toGoalRun>[])
+          : run(c, async (r) =>
+              O.page(
+                c,
+                "runs",
+                (
                   await r.store.listRuns(c.var.actor.id, c.req.param("goalId"))
                 ).map(toGoalRun),
-                nextCursor: null,
-              },
-              200,
+              ),
             ),
-          ),
     );
 }
 

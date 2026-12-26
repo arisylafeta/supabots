@@ -23,8 +23,6 @@ export type VoiceSessionServices = {
 
 const VOICE_HANDSHAKE_TIMEOUT_MS = 20_000;
 const ATTEMPT_WINDOW_MS = 60_000;
-const MAX_ATTEMPTS = 5;
-const MAX_TRACKED_USERS = 1024;
 
 export type DirectVoiceResult<T> =
   | { ok: true; data: T }
@@ -42,11 +40,11 @@ export async function connectWithCancellation(
   input: Parameters<VoiceProvider["connect"]>[0],
 ): Promise<VoiceConnection> {
   const { signal } = input;
-  let abort: () => void = () => {};
+  let abort = () => {};
   try {
     return await Promise.race([
       provider.connect(input),
-      new Promise<never>((_resolve, reject) => {
+      new Promise<never>((_r, reject) => {
         abort = () => reject(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
         if (signal.aborted) abort();
@@ -65,7 +63,7 @@ export function createDirectVoiceService(deps: {
   sessions?: VoiceSessionServices;
   learningForAgent?: (agentId: string) => Promise<boolean>;
 }) {
-  const provider: VoiceProvider | undefined =
+  const provider =
     deps.provider ??
     (deps.voiceConfig ? createVoiceProvider(deps.voiceConfig) : undefined);
   const activeCalls = new Set<string>();
@@ -80,15 +78,11 @@ export function createDirectVoiceService(deps: {
   ): Promise<VoiceSessionRecord> {
     let session = saved;
     if (session.summaryStatus === "failed") {
-      let summary: string | undefined;
-      try {
-        summary = await services.summarize(session.transcript);
-      } catch {
-        // Transcript is durable; recoverable by retry.
-      }
-      if (summary) {
+      const summary = await services
+        .summarize(session.transcript)
+        .catch(() => undefined);
+      if (summary)
         session = await services.store.summarize(actor, session.id, summary);
-      }
     }
     await services.channels.recordActivity(
       actor,
@@ -117,6 +111,7 @@ export function createDirectVoiceService(deps: {
   ): DirectVoiceResult<never> => ({ ok: false, status, detail, ...extra });
   const unconfigured = (detail = "Voice calls aren't set up yet.") =>
     fail(503, detail, { code: "voice_not_configured" });
+
   async function runSession<T>(
     fn: (services: VoiceSessionServices) => Promise<DirectVoiceResult<T>>,
   ): Promise<DirectVoiceResult<T>> {
@@ -135,8 +130,9 @@ export function createDirectVoiceService(deps: {
     getConfiguration(): DirectVoiceResult<{
       transport: "webrtc" | "websocket";
     }> {
-      if (!provider || !deps.channels || !deps.profiles) return unconfigured();
-      return { ok: true, data: { transport: provider.transport } };
+      return provider && deps.channels && deps.profiles
+        ? { ok: true, data: { transport: provider.transport } }
+        : unconfigured();
     },
 
     async startCall(
@@ -155,37 +151,38 @@ export function createDirectVoiceService(deps: {
       )
         return fail(400, "A valid audio SDP offer is required.");
       const now = Date.now();
-      for (const [id, att] of attempts) {
+      for (const [id, att] of attempts)
         if (att.expires <= now) attempts.delete(id);
-      }
       const attempt = attempts.get(actor.id);
       if (
         activeCalls.has(actor.id) ||
         activeCalls.size >= 8 ||
-        (attempt && attempt.count >= MAX_ATTEMPTS) ||
-        (!attempt && attempts.size >= MAX_TRACKED_USERS)
-      ) {
+        (attempt && attempt.count >= 5) ||
+        (!attempt && attempts.size >= 1024)
+      )
         return fail(429, "Too many call attempts. Try again in a moment.", {
           retryAfter: "60",
         });
-      }
       attempts.set(actor.id, {
         count: (attempt?.count ?? 0) + 1,
         expires: attempt?.expires ?? now + ATTEMPT_WINDOW_MS,
       });
       activeCalls.add(actor.id);
       try {
-        const channel = await deps.channels
+        const ch = await deps.channels
           .get(actor, conversationId)
           .catch(() => "error" as const);
-        if (channel === "error")
+        if (ch === "error")
           return unconfigured("Couldn't load this conversation. Try again.");
-        if (!channel) return fail(404, "Couldn't find that conversation.");
-        if (!channel.active)
+        if (!ch) return fail(404, "Couldn't find that conversation.");
+        if (!ch.active)
           return fail(409, "This conversation is no longer active.");
-        const agentId = channel.agentIds[0];
-        if (channel.agentIds.length !== 1 || !agentId)
-          return fail(400, "Voice calls only work in a conversation with one Bot.");
+        const agentId = ch.agentIds[0];
+        if (ch.agentIds.length !== 1 || !agentId)
+          return fail(
+            400,
+            "Voice calls only work in a conversation with one Bot.",
+          );
         const profile = await deps.profiles
           .get(actor, agentId)
           .catch(() => "error" as const);
@@ -201,16 +198,19 @@ export function createDirectVoiceService(deps: {
         const signal = AbortSignal.any([requestSignal, timeout.signal]);
         try {
           signal.throwIfAborted();
-          const connection = await connectWithCancellation(provider, {
-            sdp: typeof offer === "string" ? offer : undefined,
-            agentName: profile.name,
-            agentTitle: profile.title,
-            agentRole: profile.roleDescription,
-            learningEnabled: (await deps.learningForAgent?.(agentId)) ?? false,
-            userId: actor.id,
-            signal,
-          });
-          return { ok: true, data: connection };
+          return {
+            ok: true,
+            data: await connectWithCancellation(provider, {
+              sdp: typeof offer === "string" ? offer : undefined,
+              agentName: profile.name,
+              agentTitle: profile.title,
+              agentRole: profile.roleDescription,
+              learningEnabled:
+                (await deps.learningForAgent?.(agentId)) ?? false,
+              userId: actor.id,
+              signal,
+            }),
+          };
         } catch (error) {
           return signal.aborted
             ? fail(504, "The call timed out or was cancelled. Try again.")
@@ -228,33 +228,27 @@ export function createDirectVoiceService(deps: {
       }
     },
 
-    listAllSessions(
+    listAllSessions: (
       actor: AppVariables["actor"],
       options: { limit?: number; cursor?: string } = {},
-    ): Promise<DirectVoiceResult<Awaited<ReturnType<VoiceSessionStore["listAll"]>>>> {
-      return runSession(async (services) =>
+    ) =>
+      runSession(async (s) =>
         (options.cursor?.length ?? 0) > 2048
           ? fail(400, "Invalid voice history cursor.")
-          : { ok: true, data: await services.store.listAll(actor, options) },
-      );
-    },
+          : { ok: true, data: await s.store.listAll(actor, options) },
+      ),
 
-    listSessions(
+    listSessions: (
       actor: AppVariables["actor"],
       conversationId: string,
       cursor?: string,
-    ): Promise<
-      DirectVoiceResult<{
-        sessions: VoiceSessionRecord[];
-        nextCursor: string | null;
-      }>
-    > {
-      return runSession(async (services) => {
+    ) =>
+      runSession(async (s) => {
         if ((cursor?.length ?? 0) > 2048)
           return fail(400, "Invalid voice history cursor.");
         if (!conversationId || conversationId.length > 256)
           return fail(400, "A valid channel is required.");
-        const page = await services.store.list(actor, conversationId, cursor);
+        const page = await s.store.list(actor, conversationId, cursor);
         return {
           ok: true,
           data: {
@@ -262,39 +256,35 @@ export function createDirectVoiceService(deps: {
             nextCursor: page.nextCursor ?? null,
           },
         };
-      });
-    },
+      }),
 
-    saveSession(
+    saveSession: (
       actor: AppVariables["actor"],
       conversationId: string,
       rawBody: Record<string, unknown>,
-    ): Promise<DirectVoiceResult<{ session: VoiceSessionRecord }>> {
-      return runSession(async (services) => {
-        const input = parseVoiceSessionInput({
-          ...rawBody,
-          channelId: conversationId,
-        });
-        const saved = await services.store.save(actor, input);
+    ) =>
+      runSession(async (s) => {
+        const saved = await s.store.save(
+          actor,
+          parseVoiceSessionInput({ ...rawBody, channelId: conversationId }),
+        );
         const key = JSON.stringify([actor.id, saved.id]);
         let work = pendingSaves.get(key);
         if (!work) {
-          if (activeSavers.has(actor.id) || pendingSaves.size >= 8) {
+          if (activeSavers.has(actor.id) || pendingSaves.size >= 8)
             return fail(
               429,
               "Transcript saved. The summary isn't ready yet. Try again in a moment.",
               { extra: { session: saved }, retryAfter: "20" },
             );
-          }
           activeSavers.add(actor.id);
-          work = finishSession(saved, actor, services).finally(() => {
+          work = finishSession(saved, actor, s).finally(() => {
             pendingSaves.delete(key);
             activeSavers.delete(actor.id);
           });
           pendingSaves.set(key, work);
         }
         return { ok: true, data: { session: await work } };
-      });
-    },
+      }),
   };
 }

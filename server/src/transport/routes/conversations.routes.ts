@@ -1,13 +1,10 @@
 import { z } from "zod";
-import type { AgentProfileStore } from "../../agents/profile-store";
-import type { AuditStore } from "../../audit/sink";
-import { mapStoreError } from "../../channels/channel-input";
-import type { ChannelStore } from "../../channels/channel-types";
 import {
-  type GroupConversations,
-  GroupNotFoundError,
-  GroupRefusedError,
-} from "../../channels/group";
+  mapStoreError,
+  parseActivityInput,
+} from "../../channels/channel-input";
+import type { ChannelStore } from "../../channels/channel-types";
+import { GroupNotFoundError, GroupRefusedError } from "../../channels/group";
 import {
   createChannelOp,
   deleteChannelOp,
@@ -15,32 +12,31 @@ import {
   listChannelsOp,
   patchChannelOp,
 } from "../../channels/ops";
-import type { PluginStore } from "../../plugins/store";
-import type { IntentRouter } from "../../routing/classify";
 import {
   createCoworkerRoutingService,
   MAX_ROUTING_TEXT_LENGTH,
 } from "../../routing/service";
-import type { UserPreferencesStore } from "../../user-preferences";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route = O.tagOp("Conversations");
-
-const listConversationsQuery = z.object({
-  q: z.string().optional(),
-  cursor: z.string().optional(),
-  limit: z.string().optional(),
-});
-const deleteConversationQuery = z.object({
-  discardFailedStart: z.string().optional(),
-});
+const rReact = O.tagOp("Reactions");
+const listConversationsQuery = z.object({ q: S.so, cursor: S.so, limit: S.so });
+const deleteConversationQuery = z.object({ discardFailedStart: S.so });
+const reactionsQuery = z.object({ threadId: S.s });
 
 function mapConversation(raw: Record<string, unknown>) {
   const { agentIds, lastMessageAgentId, botIds, lastMessageBotId, ...rest } =
     raw;
   return {
     ...rest,
+    id: String(raw.id ?? ""),
+    name: String(raw.name ?? raw.title ?? ""),
     botIds: (botIds ?? agentIds ?? []) as string[],
+    threadId: String(raw.threadId ?? raw.id ?? ""),
+    active: Boolean(raw.active ?? true),
+    lastMessageAt: (raw.lastMessageAt as string | null | undefined) ?? null,
     ...(lastMessageBotId !== undefined || lastMessageAgentId !== undefined
       ? {
           lastMessageBotId: (lastMessageBotId ?? lastMessageAgentId ?? null) as
@@ -51,18 +47,8 @@ function mapConversation(raw: Record<string, unknown>) {
   };
 }
 
-export interface ConversationsRouteDeps {
-  channelStore?: ChannelStore;
-  agentProfileStore?: AgentProfileStore;
-  intentRouter?: IntentRouter;
-  pluginStore?: PluginStore;
-  auditStore?: AuditStore;
-  userPreferences?: UserPreferencesStore;
-  coworker?: { groups?: GroupConversations };
-}
-
-/** Org-scoped Conversations CRUD & Routing routes (6 chained routes). */
-export function createConversationsRoutes(deps: ConversationsRouteDeps) {
+/** Org-scoped Conversations CRUD, Routing, State Actions & Reactions routes (11 chained routes). */
+export function createConversationsRoutes(deps: TransportDeps) {
   const { channelStore: chStore, pluginStore: ps, auditStore } = deps;
   const routingService =
     deps.agentProfileStore && deps.intentRouter
@@ -91,29 +77,40 @@ export function createConversationsRoutes(deps: ConversationsRouteDeps) {
   async function withCh<R1, R2>(
     c: O.OrgContext,
     missing: () => R1,
-    fn: (s: ChannelStore) => Promise<R2>,
+    fn: (s: ChannelStore, id: string) => Promise<R2>,
   ) {
     if (!chStore) return missing();
     try {
-      return await fn(chStore);
+      return await fn(chStore, c.req.param("conversationId") ?? "");
     } catch (error) {
       return O.toProblemResponse(c, mapStoreError(c, error));
     }
   }
   const notFound = (c: O.OrgContext) =>
-    O.problem(c, 404, "Couldn't find that conversation.");
+    O.notFound(c, "Couldn't find that conversation.");
   const unconfigured = (c: O.OrgContext) =>
     O.problem(c, 503, "Conversations are not configured.");
+  const C = "/conversations/:conversationId";
 
   return O.orgFactory
     .createApp()
     .get(
       "/conversations",
-      route("listConversations", { querySchema: listConversationsQuery }),
+      route.list(
+        "listConversations",
+        "conversations",
+        S.conversationSchema,
+        listConversationsQuery,
+      ),
       (c) =>
         withCh(
           c,
-          () => c.json({ conversations: [], nextCursor: null }, 200),
+          () =>
+            O.page(
+              c,
+              "conversations",
+              [] as ReturnType<typeof mapConversation>[],
+            ),
           async (s) => {
             const sp = new URL(c.req.url).searchParams;
             const res = await listChannelsOp(
@@ -130,70 +127,85 @@ export function createConversationsRoutes(deps: ConversationsRouteDeps) {
                   },
                   200,
                 )
-              : O.problem(c, 400, res.error);
+              : O.badRequest(c, res.error);
           },
         ),
     )
-    .post("/conversations", route("createConversation", 201), async (c) => {
-      const body = await O.readJsonObject(c);
-      if (!body) return O.problem(c, 400, "Send a JSON object with botIds.");
-      const agentIds = body.botIds ?? body.agentIds;
-      const rawTitle = body.title !== undefined ? body.title : body.name;
-      const input = {
-        agentIds,
-        ...(rawTitle !== undefined ? { title: rawTitle } : {}),
-      };
-      if (body.group === true) {
-        const groups = deps.coworker?.groups;
-        if (!groups)
-          return O.problem(c, 503, "Group conversations are not configured.");
-        try {
-          const channel = await groups.create(c.var.actor.id, input);
-          return c.json(
-            {
-              conversation: mapConversation(
-                Object.fromEntries(Object.entries(channel)),
-              ),
-            },
-            201,
-          );
-        } catch (error) {
-          if (error instanceof GroupNotFoundError)
-            return O.problem(c, 404, error.message);
-          if (error instanceof GroupRefusedError || error instanceof z.ZodError)
-            return O.problem(c, 400, error.message);
-          throw error;
+    .post(
+      "/conversations",
+      route(
+        "createConversation",
+        201,
+        S.createConversationInputSchema,
+        S.conversationWrapSchema,
+      ),
+      async (c) => {
+        const body = await O.readJsonObject(c);
+        if (!body) return O.badRequest(c, "Send a JSON object with botIds.");
+        const input = {
+          agentIds: body.botIds ?? body.agentIds,
+          ...(body.title !== undefined || body.name !== undefined
+            ? { title: body.title !== undefined ? body.title : body.name }
+            : {}),
+        };
+        if (body.group === true) {
+          const groups = deps.coworker?.groups;
+          if (!groups)
+            return O.problem(c, 503, "Group conversations are not configured.");
+          try {
+            const ch = await groups.create(c.var.actor.id, input);
+            return c.json(
+              {
+                conversation: mapConversation(
+                  Object.fromEntries(Object.entries(ch)),
+                ),
+              },
+              201,
+            );
+          } catch (error) {
+            if (error instanceof GroupNotFoundError)
+              return O.notFound(c, error.message);
+            if (
+              error instanceof GroupRefusedError ||
+              error instanceof z.ZodError
+            )
+              return O.badRequest(c, error.message);
+            throw error;
+          }
         }
-      }
-      return withCh(
-        c,
-        () => unconfigured(c),
-        async (s) => {
-          const res = await createChannelOp(
-            s,
-            c.var.actor,
-            input,
-            deps.userPreferences,
-          );
-          return res.ok
-            ? c.json({ conversation: mapConversation(res.data) }, 201)
-            : O.problem(c, 400, res.error);
-        },
-      );
-    })
+        return withCh(
+          c,
+          () => unconfigured(c),
+          async (s) => {
+            const res = await createChannelOp(
+              s,
+              c.var.actor,
+              input,
+              deps.userPreferences,
+            );
+            return res.ok
+              ? c.json({ conversation: mapConversation(res.data) }, 201)
+              : O.badRequest(c, res.error);
+          },
+        );
+      },
+    )
     .post(
       "/conversations/route",
-      route("routeConversationMessage"),
+      route(
+        "routeConversationMessage",
+        S.routeConversationInputSchema,
+        S.routeConversationResSchema,
+      ),
       async (c) => {
         if (!routingService)
           return O.problem(c, 503, "Routing is not configured.");
         const body = await O.readJsonObject(c);
         const text = typeof body?.text === "string" ? body.text.trim() : "";
-        if (!text) return O.problem(c, 400, "A message is required.");
+        if (!text) return O.badRequest(c, "A message is required.");
         if (text.length > MAX_ROUTING_TEXT_LENGTH)
-          return O.problem(
+          return O.badRequest(
             c,
-            400,
             `A message of at most ${MAX_ROUTING_TEXT_LENGTH} characters is required.`,
           );
         const rawAgent = body?.botId !== undefined ? body.botId : body?.agentId;
@@ -208,7 +220,7 @@ export function createConversationsRoutes(deps: ConversationsRouteDeps) {
               (s) => typeof s === "string" && /^[a-z0-9][a-z0-9-]*$/.test(s),
             ))
         )
-          return O.problem(c, 400, "Skills must be an array of commands.");
+          return O.badRequest(c, "Skills must be an array of commands.");
         const skillSlugs = body?.skillSlugs as string[] | undefined;
         const detail = await routingService.routeDetailed({
           actor: c.var.actor,
@@ -244,39 +256,42 @@ export function createConversationsRoutes(deps: ConversationsRouteDeps) {
         );
       },
     )
-    .get("/conversations/:conversationId", route("getConversation"), (c) =>
+    .get(C, route("getConversation", S.conversationWrapSchema), (c) =>
       withCh(
         c,
         () => notFound(c),
-        async (s) => {
-          const ch = await getChannelOp(
-            s,
-            c.var.actor,
-            c.req.param("conversationId"),
-          );
+        async (s, id) => {
+          const ch = await getChannelOp(s, c.var.actor, id);
           return ch
             ? c.json({ conversation: mapConversation(ch) }, 200)
             : notFound(c);
         },
       ),
     )
-    .patch("/conversations/:conversationId", route("updateConversation"), (c) =>
-      withCh(
-        c,
-        () => unconfigured(c),
-        async (s) => {
-          const res = await patchChannelOp(
-            s,
-            c.var.actor,
-            c.req.param("conversationId"),
-            await O.readJsonObject(c),
-          );
-          return res.ok ? c.json(res.data, 200) : O.problem(c, 400, res.error);
-        },
+    .patch(
+      C,
+      route(
+        "updateConversation",
+        S.updateConversationInputSchema,
+        S.conversationWrapSchema,
       ),
+      (c) =>
+        withCh(
+          c,
+          () => unconfigured(c),
+          async (s, id) => {
+            const res = await patchChannelOp(
+              s,
+              c.var.actor,
+              id,
+              await O.readJsonObject(c),
+            );
+            return res.ok ? c.json(res.data, 200) : O.badRequest(c, res.error);
+          },
+        ),
     )
     .delete(
-      "/conversations/:conversationId",
+      C,
       route("deleteConversation", {
         querySchema: deleteConversationQuery,
         responseStatus: 204,
@@ -285,17 +300,74 @@ export function createConversationsRoutes(deps: ConversationsRouteDeps) {
         withCh(
           c,
           () => notFound(c),
-          async (s) => {
+          async (s, id) => {
             await deleteChannelOp(
               s,
               c.var.actor,
-              c.req.param("conversationId"),
+              id,
               c.req.query("discardFailedStart") === "true",
               auditStore,
             );
             return c.body(null, 204);
           },
         ),
+    )
+    .post(`${C}/mark-read`, route("markConversationRead", 204), (c) =>
+      withCh(
+        c,
+        () => notFound(c),
+        async (s, id) => {
+          await s.markRead(c.var.actor, id);
+          return c.body(null, 204);
+        },
+      ),
+    )
+    .post(`${C}/activity`, route("recordConversationActivity", 204), (c) =>
+      withCh(
+        c,
+        () => notFound(c),
+        async (s, id) => {
+          const body = await O.readJsonObject(c);
+          if (!body)
+            return O.badRequest(c, "Activity payload must be a JSON object.");
+          const parsed = parseActivityInput({
+            text: body.text,
+            agentId: body.botId !== undefined ? body.botId : body.agentId,
+            at: body.at,
+          });
+          if (!parsed.ok) return O.badRequest(c, parsed.error);
+          if (!id.trim()) return O.badRequest(c, "A channel id is required.");
+          await s.recordActivity(c.var.actor, id, parsed.value);
+          return c.body(null, 204);
+        },
+      ),
+    )
+    .post(`${C}/signal-busy`, route("signalConversationBusy", 204), (c) =>
+      withCh(
+        c,
+        () => notFound(c),
+        async (s, id) => {
+          const body = await O.readJsonObject(c);
+          if (typeof body?.busy !== "boolean")
+            return O.badRequest(c, "busy must be true or false");
+          if (!id.trim()) return O.badRequest(c, "A channel id is required.");
+          await s.signalChannelBusy(c.var.actor, id, body.busy);
+          return c.body(null, 204);
+        },
+      ),
+    )
+    .post(`${C}/join-tokens`, route("createConversationJoinToken"), (c) =>
+      O.problem(
+        c,
+        501,
+        "Conversation join tokens are not used in embedded-threads mode.",
+        "join_tokens_unavailable",
+      ),
+    )
+    .get(
+      "/reactions",
+      rReact("listReactions", { querySchema: reactionsQuery }),
+      (c) => O.page(c, "reactions", []),
     );
 }
 

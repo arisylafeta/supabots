@@ -1,10 +1,10 @@
 import { isPersonBrowserId } from "@openbot/shared/openbot-browser";
+import { z } from "zod";
 import { computerAccessCheck } from "../../agents/computer-access";
 import type { AgentProfileStore } from "../../agents/profile-store";
 import { ownsPersonBrowser } from "../../browser/person";
 import { personSeat, seatText } from "../../computer/computer-key";
 import type { ComputerGateway } from "../../computer/gateway";
-import type { PageFrameStore } from "../../computer/page-frames";
 import {
   act,
   actionFailure,
@@ -14,9 +14,14 @@ import {
   statusFor,
 } from "../../computer/route-context";
 import { runFleetTargetAction } from "../../computer/routes-admin";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
+import * as S from "../schemas";
 
 const route = O.tagOp("Computers");
+const fleetTargetReq = z.object({ computer: S.so, all: S.bo });
+const computerStatusRes = z.object({ botId: S.s, state: S.s, reason: S.so });
+const frameRes = z.object({ frame: S.rec.nullable() });
 
 export interface ComputerBaseDeps {
   computerGateway?: ComputerGateway;
@@ -43,14 +48,10 @@ export function createComputerGuard(deps: ComputerBaseDeps) {
 
   async function guardBot(c: O.OrgContext, allowPersonBrowser = false) {
     const botId = c.req.param("botId") ?? "";
-    if (isPersonBrowserId(botId)) {
-      return allowPersonBrowser && ownsPersonBrowser(c.var.actor, botId)
-        ? null
-        : O.problem(c, 404, "There is no such Bot.");
-    }
-    return (await canUseBot(c.var.actor, botId))
-      ? null
-      : O.problem(c, 404, "There is no such Bot.");
+    const ok = isPersonBrowserId(botId)
+      ? allowPersonBrowser && ownsPersonBrowser(c.var.actor, botId)
+      : await canUseBot(c.var.actor, botId);
+    return ok ? null : O.notFound(c, "There is no such Bot.");
   }
 
   async function runAct(c: O.OrgContext, fn: Parameters<typeof act>[2]) {
@@ -64,12 +65,8 @@ export function createComputerGuard(deps: ComputerBaseDeps) {
   return { gateway, noComputer, compErr, guardBot, runAct };
 }
 
-export interface ComputersFleetRouteDeps extends ComputerBaseDeps {
-  pageFrames?: PageFrameStore;
-}
-
 /** Org-scoped Computer Fleet, Status, Screenshot & Page Read routes (9 chained routes). */
-export function createComputersFleetRoutes(deps: ComputersFleetRouteDeps) {
+export function createComputersFleetRoutes(deps: TransportDeps) {
   const { pageFrames } = deps;
   const { gateway, noComputer, compErr, guardBot } = createComputerGuard(deps);
 
@@ -118,29 +115,22 @@ export function createComputersFleetRoutes(deps: ComputersFleetRouteDeps) {
         200,
       ),
     );
-
   const manageAdmin = O.adminOnly("Only an admin can manage computers.");
 
   return O.orgFactory
     .createApp()
     .get(
       "/computers",
-      route("listComputers"),
+      route.list("listComputers", S.computersPageSchema),
       O.adminOnly("Only an admin can see the computers."),
       async (c) => {
-        if (!gateway) {
-          return c.json(
-            { computers: [], isolation: "per-person", nextCursor: null },
-            200,
-          );
-        }
         try {
-          const data = await gateway.computers();
+          const data = gateway ? await gateway.computers() : null;
           return c.json(
             {
-              computers: data.computers ?? [],
-              isolation: data.isolation ?? "per-person",
-              nextCursor: null,
+              computers: data?.computers ?? [],
+              isolation: data?.isolation ?? "per-person",
+              nextCursor: null as string | null,
             },
             200,
           );
@@ -149,48 +139,70 @@ export function createComputersFleetRoutes(deps: ComputersFleetRouteDeps) {
         }
       },
     )
-    .post("/computers/stop", route("stopComputer"), manageAdmin, (c) =>
-      runFleetAction(c, "stop"),
+    .post(
+      "/computers/stop",
+      route("stopComputer", fleetTargetReq, S.rec),
+      manageAdmin,
+      (c) => runFleetAction(c, "stop"),
     )
-    .post("/computers/reset", route("resetComputer"), manageAdmin, (c) =>
-      runFleetAction(c, "reset"),
+    .post(
+      "/computers/reset",
+      route("resetComputer", fleetTargetReq, S.rec),
+      manageAdmin,
+      (c) => runFleetAction(c, "reset"),
     )
-    .post("/computers/update", route("updateComputer"), manageAdmin, (c) =>
-      runFleetAction(c, "update"),
+    .post(
+      "/computers/update",
+      route("updateComputer", fleetTargetReq, S.rec),
+      manageAdmin,
+      (c) => runFleetAction(c, "update"),
     )
-    .get("/computers/:botId", route("getComputer"), readStatus)
-    .post("/computers/:botId/wake", route("wakeComputer"), readStatus)
-    .get("/computers/:botId/screenshot", route("getComputerScreenshot"), (c) =>
-      withBotSeat(c, true, async (gw, seat) => {
-        const status = await gw.status(seat);
-        return status.state === "ready"
-          ? c.json(await gw.screenshot(seat), 200)
-          : c.json(
-              {
-                ready: false,
-                state: status.state,
-                ...(status.reason ? { reason: status.reason } : {}),
-              },
-              200,
-            );
-      }),
+    .get(
+      "/computers/:botId",
+      route("getComputer", computerStatusRes),
+      readStatus,
+    )
+    .post(
+      "/computers/:botId/wake",
+      route("wakeComputer", computerStatusRes),
+      readStatus,
+    )
+    .get(
+      "/computers/:botId/screenshot",
+      route("getComputerScreenshot", S.rec),
+      (c) =>
+        withBotSeat(c, true, async (gw, seat) => {
+          const status = await gw.status(seat);
+          return status.state === "ready"
+            ? c.json(await gw.screenshot(seat), 200)
+            : c.json(
+                {
+                  ready: false,
+                  state: status.state,
+                  ...(status.reason ? { reason: status.reason } : {}),
+                },
+                200,
+              );
+        }),
     )
     .get(
       "/computers/:botId/page-frames/:toolCallId",
-      route("getComputerPageFrame"),
+      route("getComputerPageFrame", frameRes),
       async (c) => {
         if (!gateway || !pageFrames) return c.json({ frame: null }, 200);
         const denied = await guardBot(c);
         if (denied) return denied;
-        const botId = c.req.param("botId");
-        const toolCallId = c.req.param("toolCallId");
+        const [botId, toolCallId] = [
+          c.req.param("botId"),
+          c.req.param("toolCallId"),
+        ];
         if (
           !botId.trim() ||
           !toolCallId.trim() ||
           botId.length > 200 ||
           toolCallId.length > 200
         )
-          return O.problem(c, 400, "A Bot and a turn are required.");
+          return O.badRequest(c, "A Bot and a turn are required.");
         const seat = await seatOf(gateway, c);
         for (const id of new Set([
           seatText(seat),
@@ -203,7 +215,7 @@ export function createComputersFleetRoutes(deps: ComputersFleetRouteDeps) {
         return c.json({ frame: null }, 200);
       },
     )
-    .get("/computers/:botId/page", route("readComputerPage"), (c) =>
+    .get("/computers/:botId/page", route("readComputerPage", S.rec), (c) =>
       withBotSeat(c, false, async (gw, seat) =>
         c.json(await gw.read(seat), 200),
       ),

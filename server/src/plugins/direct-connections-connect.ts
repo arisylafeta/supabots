@@ -13,7 +13,11 @@ import {
   sharedAccountOnly,
   sharedAccountOnlySentence,
 } from "./deployment-clients";
-import { buildPluginContext, type DirectPluginDeps } from "./direct-context";
+import {
+  buildPluginContext,
+  type DirectPluginDeps,
+  errJson,
+} from "./direct-context";
 import { connectionGuide, fieldsForPerson } from "./key-guides";
 import {
   authorizationUrlFor,
@@ -41,18 +45,23 @@ import {
   PluginRefusedError,
 } from "./store";
 
-export function parseConnectReturnTo(
-  rawReturnTo: unknown,
+const RETURN_ORIGINS: Record<string, ConnectOrigin> = {
+  desktop: "desktop",
+  apps: "admin",
+  admin: "admin",
+  popup: "popup",
+  connections: "settings",
+};
+
+export const parseConnectReturnTo = (
+  raw: unknown,
   defaultOrigin: ConnectOrigin = "settings",
-): { returnTo: ConnectOrigin; fromDesktop: boolean } {
-  if (rawReturnTo === "desktop")
-    return { returnTo: "desktop", fromDesktop: true };
-  if (rawReturnTo === "apps") return { returnTo: "admin", fromDesktop: false };
-  if (rawReturnTo === "popup") return { returnTo: "popup", fromDesktop: false };
-  if (rawReturnTo === "connections")
-    return { returnTo: "settings", fromDesktop: false };
-  return { returnTo: defaultOrigin, fromDesktop: false };
-}
+): { returnTo: ConnectOrigin; fromDesktop: boolean } => {
+  const returnTo =
+    (typeof raw === "string" ? RETURN_ORIGINS[raw] : undefined) ??
+    defaultOrigin;
+  return { returnTo, fromDesktop: returnTo === "desktop" };
+};
 
 export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
   const ctx = buildPluginContext(deps);
@@ -60,11 +69,9 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
     ctx;
   const { brokeredAccountFor, consentReturnUrl, startAuthorization } =
     createConnectionRouteHelpers(ctx);
-  const err = (error: string, status: number) =>
-    Response.json({ error }, { status });
   const failPerson = (error: unknown, fallback: string) => {
     const r = personRefusal(error, fallback);
-    return err(r.error, r.status);
+    return errJson(r.error, r.status);
   };
 
   return async function connectServer(
@@ -75,24 +82,29 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
   ): Promise<Response> {
     const row = await store.serverAddress(serverId);
     const toolkit = row ? appOfUrl(row.url) : null;
-    const { returnTo: requestedOrigin, fromDesktop } = parseConnectReturnTo(
-      body?.returnTo ?? context.req.query("returnTo"),
-    );
+    const { returnTo: requestedOrigin, fromDesktop } =
+      context.req.query("from") === "desktop"
+        ? { returnTo: "desktop" as const, fromDesktop: true }
+        : context.req.query("popup") === "1"
+          ? { returnTo: "popup" as const, fromDesktop: false }
+          : parseConnectReturnTo(
+              body?.returnTo ?? context.req.query("returnTo"),
+            );
 
     if (row && toolkit) {
       if (schemeKind(row.authScheme) === "none")
-        return err(
+        return errJson(
           `${row.title} needs no account, so there's nothing to connect. Bots that can use it already work.`,
           400,
         );
       const resolved = await brokeredAccountFor(context, serverId);
       if (resolved.refusal)
-        return err(resolved.refusal.error, resolved.refusal.status);
+        return errJson(resolved.refusal.error, resolved.refusal.status);
       const { account } = resolved;
       if (account.holder === "person" && sharedAccountOnly(row.authScheme))
-        return err(sharedAccountOnlySentence(row.title), 403);
+        return errJson(sharedAccountOnlySentence(row.title), 403);
       if (!composio)
-        return err(
+        return errJson(
           new BrokerUnconfiguredError(activeProvider, "person").message,
           503,
         );
@@ -102,7 +114,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
         account.holder === "deployment" &&
         !composio.broker.authorizations
       )
-        return err(
+        return errJson(
           `${row.title} already has a shared account connected. Disconnect it first if you want to connect a different one.`,
           409,
         );
@@ -152,16 +164,21 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
             }),
           });
         }
-        if (published.length === 0 || published.every((f) => !f.required))
-          return err(
-            `${row.title} doesn't ask for anything to connect with, so no account was made. ${askAdminTo(`remove it under ${appsPage()} and add it again`)}.`,
+        if (published.length === 0 || published.every((f) => !f.required)) {
+          const why =
+            published.length === 0
+              ? "doesn't ask for anything to connect with"
+              : `marks nothing as required (only ${published.map((f) => f.name).join(", ")})`;
+          return errJson(
+            `${row.title} ${why}, so no account was made. ${askAdminTo(`remove it under ${appsPage()} and add it again`)}.`,
             400,
           );
+        }
         const names = new Set(published.map((f) => f.name));
         const values: Record<string, string> = Object.create(null);
         for (const [name, value] of Object.entries(submitted)) {
           if (!names.has(name) || typeof value !== "string")
-            return err(
+            return errJson(
               `That isn't the form ${row.title} asks for, so nothing was sent. Press Connect again and fill in the form it shows.`,
               400,
             );
@@ -171,7 +188,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
           .filter((f) => f.required && !(values[f.name] ?? "").trim())
           .map((f) => f.name);
         if (missing.length > 0)
-          return err(
+          return errJson(
             `${row.title} needs ${missing.join(", ")}, so nothing was sent. Fill in every required box and press Connect again.`,
             400,
           );
@@ -187,17 +204,17 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
         } catch (error) {
           const generic = `Couldn't connect ${row.title} with what you entered. Try again, or ask an admin if it keeps happening.`;
           return error instanceof PluginRefusedError
-            ? err(forPerson(error.message, generic), 400)
+            ? errJson(forPerson(error.message, generic), 400)
             : failPerson(error, generic);
         }
       }
       if (schemeKind(authScheme) === "unreadable")
-        return err(
+        return errJson(
           `Supabots can't tell how ${row.title} connects, so no account was made. ${askAdminTo(`remove it under ${appsPage()} and add it again`)}.`,
           400,
         );
       if (!connect?.appUrl)
-        return err(
+        return errJson(
           "Connecting apps isn't set up yet. Ask an admin to set SUPABOTS_APP_URL.",
           503,
         );
@@ -213,7 +230,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
           });
           return confirmed.connected
             ? Response.json(confirmed)
-            : err(
+            : errJson(
                 `Supabots was told an account for ${row.title} is already connected, but found none when it checked. Nothing was connected. Press Connect again, or ask an admin if it keeps happening.`,
                 409,
               );
@@ -233,8 +250,8 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
         fromDesktop,
       );
       if ("refusal" in back)
-        return err(back.refusal.error, back.refusal.status);
-      if (composio.broker.authorizations) {
+        return errJson(back.refusal.error, back.refusal.status);
+      if (composio.broker.authorizations)
         return startAuthorization(context, {
           broker: composio.broker,
           serverId,
@@ -244,7 +261,6 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
           returnUrl: back.returnUrl,
           held: adoptHeld,
         });
-      }
       try {
         const { redirectUrl } = await withVendorDeadline(() =>
           composio.broker.authorize({
@@ -263,7 +279,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
     }
 
     if (!connect?.publicUrl)
-      return err(
+      return errJson(
         "Connecting apps isn't set up yet. Ask an admin to set SUPABOTS_PUBLIC_URL.",
         503,
       );
@@ -282,14 +298,13 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
         serverId,
         actorId: context.var.actor.id,
       });
-      return err(
+      return errJson(
         `Couldn't connect ${title}. Try again, or ask an admin if it keeps happening.`,
         503,
       );
     };
-    const remote = catalogueEntry(serverId)
-      ? null
-      : await store.remoteSignIn(serverId);
+    const entry = catalogueEntry(serverId);
+    const remote = entry ? null : await store.remoteSignIn(serverId);
     if (remote) {
       let remoteClient: OAuthClient | null;
       try {
@@ -299,13 +314,13 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
         );
       } catch (error) {
         if (error instanceof RemoteServerRefusedError)
-          return err(error.message, 502);
+          return errJson(error.message, 502);
         if (error instanceof OAuthClientReadError)
           return clientReadFail(remote.title);
         throw error;
       }
       if (!remoteClient)
-        return err(
+        return errJson(
           `Couldn't set up ${remote.title}. Try again in a moment.`,
           502,
         );
@@ -323,15 +338,17 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
           authorizationUrl: started.authorizationUrl.toString(),
         });
       } catch {
-        return err(
+        return errJson(
           `${remote.title} signs people in a way Supabots doesn't support yet.`,
           502,
         );
       }
     }
-    const entry = catalogueEntry(serverId);
     if (entry?.auth.kind !== "user-oauth")
-      return err(`${serverId} is not connected as an individual person.`, 400);
+      return errJson(
+        `${serverId} is not connected as an individual person.`,
+        400,
+      );
     let client: OAuthClient | null;
     try {
       client =
@@ -341,7 +358,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
           : null);
     } catch (error) {
       if (error instanceof CatalogueEntryUnknownError)
-        return err(
+        return errJson(
           `${entry.title} hasn't been added yet. Ask an admin to add it.`,
           409,
         );
@@ -351,7 +368,7 @@ export function createDirectPluginConnectAction(deps: DirectPluginDeps) {
     }
     if (!client) {
       const dynamic = entry.auth.clientRegistration === "dynamic";
-      return err(
+      return errJson(
         dynamic
           ? `Couldn't set up ${entry.title}. Try again, or check ${entry.title}'s status if it keeps happening.`
           : `${entry.title} isn't set up yet. Ask an admin to finish setting it up.`,

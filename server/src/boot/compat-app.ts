@@ -258,7 +258,6 @@ export function buildCreateAppOptionsFromLegacy(
             config,
             requireUser,
             auth,
-            roleRepository,
             auditReader: deps.auditReader,
             auditStore: deps.auditStore,
             credentialService: deps.credentialService,

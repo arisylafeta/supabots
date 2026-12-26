@@ -1,8 +1,9 @@
 import { computerAccessCheck } from "../../agents/computer-access";
-import type { AgentProfileStore } from "../../agents/profile-store";
 import { passwordActorOf, signInField } from "../../passwords/routes";
 import type { SignInService } from "../../passwords/service";
+import type { SavedLoginView, SignInRequestView } from "../../passwords/types";
 import { SignInRefusedError } from "../../passwords/types";
+import type { TransportDeps } from "../deps";
 import * as O from "../org";
 
 const r1 = O.tagOp("Saved logins");
@@ -17,13 +18,8 @@ const mapErr = (c: O.OrgContext, err: unknown) =>
     ? O.problem(c, err.status, err.message)
     : O.problem(c, 500, "The sign-in could not be completed.");
 
-export interface PasswordsRouteDeps {
-  agentProfileStore?: AgentProfileStore;
-  coworker?: { passwords?: SignInService };
-}
-
 /** Org-scoped Saved Logins & Sign-In Requests routes (11 chained routes). */
-export function createPasswordsRoutes(deps: PasswordsRouteDeps) {
+export function createPasswordsRoutes(deps: TransportDeps) {
   const service = deps.coworker?.passwords;
   const canUseBot = deps.agentProfileStore
     ? computerAccessCheck(deps.agentProfileStore)
@@ -72,16 +68,20 @@ export function createPasswordsRoutes(deps: PasswordsRouteDeps) {
       (c) =>
         !service
           ? c.json(
-              { savedLogins: [], passwordManager: false, nextCursor: null },
+              {
+                savedLogins: [] as SavedLoginView[],
+                passwordManager: false as boolean,
+                nextCursor: null as string | null,
+              },
               200,
             )
           : run(c, async (s) => {
               const d = await s.logins(c.var.actor.id);
               return c.json(
                 {
-                  savedLogins: d.logins ?? [],
+                  savedLogins: d.logins ?? ([] as SavedLoginView[]),
                   passwordManager: Boolean(d.passwordManager),
-                  nextCursor: null,
+                  nextCursor: null as string | null,
                 },
                 200,
               );
@@ -103,15 +103,9 @@ export function createPasswordsRoutes(deps: PasswordsRouteDeps) {
     )
     .get(BASE, r2("listSignInRequests"), O.selfOnlyMw, (c) =>
       !service
-        ? c.json({ signInRequests: [], nextCursor: null }, 200)
+        ? O.page(c, "signInRequests", [] as SignInRequestView[])
         : run(c, async (s) =>
-            c.json(
-              {
-                signInRequests: await s.pending(c.var.actor.id),
-                nextCursor: null,
-              },
-              200,
-            ),
+            O.page(c, "signInRequests", await s.pending(c.var.actor.id)),
           ),
     )
     .post(BASE, r2("createSignInRequest", 201), O.selfOnlyMw, (c) =>

@@ -43,7 +43,7 @@ export interface BrowserRequestMeta {
   readonly cookie?: string;
 }
 
-const asAsker = (m: BrowserRequestMeta) => ({
+const toAsker = (m: BrowserRequestMeta) => ({
   actor: m.actor,
   origin: m.origin,
   cookie: m.cookie,
@@ -52,31 +52,25 @@ const asAsker = (m: BrowserRequestMeta) => ({
 const errJson = (error: string, status: number) =>
   Response.json({ error }, { status });
 
-const parseTabsBody = (rawBody: unknown, notWeb: string) => {
-  const body = browserTabsRequestSchema.safeParse(rawBody);
-  if (!body.success) return errJson("That tab could not be found.", 400);
-  if (
-    body.data.action === "new" &&
-    body.data.url &&
-    !isWebAddress(body.data.url)
-  )
-    return errJson(notWeb, 400);
-  return body.data;
+const parseTabsBody = (raw: unknown, notWeb: string) => {
+  const b = browserTabsRequestSchema.safeParse(raw);
+  if (!b.success) return errJson("That tab could not be found.", 400);
+  return b.data.action === "new" && b.data.url && !isWebAddress(b.data.url)
+    ? errJson(notWeb, 400)
+    : b.data;
 };
 
-const parseNavigateBody = (rawBody: unknown, notWeb: string) => {
-  const body = browserNavigateRequestSchema.safeParse(rawBody);
-  if (!body.success) return errJson("Type an address.", 400);
-  if ("url" in body.data && !isWebAddress(body.data.url))
-    return errJson(notWeb, 400);
-  return body.data;
+const parseNavigateBody = (raw: unknown, notWeb: string) => {
+  const b = browserNavigateRequestSchema.safeParse(raw);
+  if (!b.success) return errJson("Type an address.", 400);
+  return "url" in b.data && !isWebAddress(b.data.url)
+    ? errJson(notWeb, 400)
+    : b.data;
 };
 
-const parseRecordingBody = (rawBody: unknown) => {
-  const body = browserRecordingRequestSchema.safeParse(rawBody);
-  return body.success
-    ? body.data
-    : errJson("Name what you are about to do.", 400);
+const parseRecordingBody = (raw: unknown) => {
+  const b = browserRecordingRequestSchema.safeParse(raw);
+  return b.success ? b.data : errJson("Name what you are about to do.", 400);
 };
 
 export function createDirectPersonBrowserService(
@@ -86,24 +80,23 @@ export function createDirectPersonBrowserService(
     ...deps,
     requireUser: async (_c, next) => next(),
   };
-  const audit = recorderAudit(deps.auditStore);
   const ask = browserCaller(fullDeps);
   const notSetUp = deps.singleUser
     ? BROWSER_SENTENCES.notSetUpSingleUser
     : BROWSER_SENTENCES.notSetUp;
-  const refused = (answer: { status: number; body: unknown }) =>
-    computerRefusal(answer, {
+  const refused = (ans: { status: number; body: unknown }) =>
+    computerRefusal(ans, {
       notSetUp,
       unreachable: BROWSER_SENTENCES.unreachable,
     });
-  const unreachable = (error: unknown) =>
-    callFailed(error, BROWSER_SENTENCES.unreachable);
+  const unreachable = (err: unknown) =>
+    callFailed(err, BROWSER_SENTENCES.unreachable);
   const state = createBrowserStateHelpers(fullDeps, ask);
   const openReal = createRealBrowserOpener(fullDeps, ask, refused, unreachable);
   const connector = createBrowserConnector({
     deps: fullDeps,
     ask,
-    audit,
+    audit: recorderAudit(deps.auditStore),
     state,
     refused,
     unreachable,
@@ -114,22 +107,21 @@ export function createDirectPersonBrowserService(
     userId: string,
     path: string,
     body: unknown,
-    answer: (reported: BrowserState | null) => Promise<unknown> = async (
-      reported,
-    ) => (reported ? state.view(userId, reported) : state.currentState(userId)),
+    answer: (reported: BrowserState | null) => Promise<unknown> = async (r) =>
+      r ? state.view(userId, r) : state.currentState(userId),
   ): Promise<Response> {
     const computerId = personBrowserId(userId);
-    const computers = deps.computers;
-    if (!computers) return errJson(state.unavailable, 503);
+    if (!deps.computers) return errJson(state.unavailable, 503);
     let taken: { status: number; body: unknown };
     try {
-      const base = await inBudget(computers.locate(computerId), "locate");
+      const base = await inBudget(deps.computers.locate(computerId), "locate");
       taken = await ask(base, computerId, path, { body });
     } catch (error) {
       return unreachable(error);
     }
-    if (taken.status < 200 || taken.status >= 300) return refused(taken);
-    return Response.json(await answer(browserState(taken.body)));
+    return taken.status < 200 || taken.status >= 300
+      ? refused(taken)
+      : Response.json(await answer(browserState(taken.body)));
   }
 
   return {
@@ -141,60 +133,58 @@ export function createDirectPersonBrowserService(
         if (real) return real;
       }
       const computerId = personBrowserId(meta.actor.id);
-      const connected = await connector.connect(asAsker(meta));
+      const connected = await connector.connect(toAsker(meta));
       if (!connected.ok) return connected.response;
       const reported = connected.state;
-      const browser = reported?.browser;
-      const window = reported?.window;
       const narration = reported ? narrationOf(reported) : undefined;
-      if (!browser || !window || !narration)
+      if (!reported?.browser || !reported.window || !narration)
         return errJson(BROWSER_SENTENCES.unclear, 502);
-      const answer: BrowserOpenResponse = {
+      return Response.json({
         ok: true,
         computerId,
-        browser,
-        window,
+        browser: reported.browser,
+        window: reported.window,
         narration,
-      };
-      return Response.json(answer);
+      } satisfies BrowserOpenResponse);
     },
 
-    async tabs(userId: string, rawBody: unknown): Promise<Response> {
-      const parsed = parseTabsBody(rawBody, BROWSER_SENTENCES.notWeb);
-      return parsed instanceof Response
-        ? parsed
-        : forward(userId, browserComputerPaths.tabs, parsed);
+    tabs: (userId: string, rawBody: unknown): Promise<Response> => {
+      const p = parseTabsBody(rawBody, BROWSER_SENTENCES.notWeb);
+      return p instanceof Response
+        ? Promise.resolve(p)
+        : forward(userId, browserComputerPaths.tabs, p);
     },
 
-    async navigate(userId: string, rawBody: unknown): Promise<Response> {
-      const parsed = parseNavigateBody(rawBody, BROWSER_SENTENCES.notWeb);
-      return parsed instanceof Response
-        ? parsed
-        : forward(userId, browserComputerPaths.navigate, parsed);
+    navigate: (userId: string, rawBody: unknown): Promise<Response> => {
+      const p = parseNavigateBody(rawBody, BROWSER_SENTENCES.notWeb);
+      return p instanceof Response
+        ? Promise.resolve(p)
+        : forward(userId, browserComputerPaths.navigate, p);
     },
 
     async recording(
       meta: BrowserRequestMeta,
       rawBody: unknown,
     ): Promise<Response> {
-      const parsed = parseRecordingBody(rawBody);
-      if (parsed instanceof Response) return parsed;
-      if (parsed.action === "start") {
-        const instead = await connector.connectedForRecording(asAsker(meta));
+      const p = parseRecordingBody(rawBody);
+      if (p instanceof Response) return p;
+      if (p.action === "start") {
+        const instead = await connector.connectedForRecording(toAsker(meta));
         if (instead) return instead;
       }
-      return forward(meta.actor.id, browserComputerPaths.recording, parsed);
+      return forward(meta.actor.id, browserComputerPaths.recording, p);
     },
 
     async narration(userId: string, rawRequest: Request): Promise<Response> {
       const read = await narrationOnServerClock(rawRequest);
-      if (!read.ok) return errJson(read.error, 400);
-      return forward(
-        userId,
-        browserComputerPaths.narration,
-        read.narration,
-        async () => ({ ok: true }),
-      );
+      return read.ok
+        ? forward(
+            userId,
+            browserComputerPaths.narration,
+            read.narration,
+            async () => ({ ok: true }),
+          )
+        : errJson(read.error, 400);
     },
 
     close: (userId: string): Promise<Response> =>
@@ -206,25 +196,26 @@ export function createDirectPersonBrowserService(
     ): Promise<Response> {
       const { actor } = meta;
       const computerId = personBrowserId(actor.id);
-      const computers = deps.computers;
-      if (!computers) return errJson(state.unavailable, 503);
-      let base: string;
-      let answer: { status: number; body: unknown };
+      if (!deps.computers) return errJson(state.unavailable, 503);
+      let ans: { status: number; body: unknown };
       let wasOpen: boolean;
       try {
-        base = await inBudget(computers.locate(computerId), "locate");
+        const base = await inBudget(
+          deps.computers.locate(computerId),
+          "locate",
+        );
         const before = await state.askState(base, computerId);
         wasOpen =
           before === "silent" ||
           (typeof before === "object" && before.state.open);
-        answer = await ask(base, computerId, browserComputerPaths.clear, {
+        ans = await ask(base, computerId, browserComputerPaths.clear, {
           method: "POST",
           timeoutMs: CLEAR_TIMEOUT_MS,
         });
       } catch (error) {
         return unreachable(error);
       }
-      if (answer.status < 200 || answer.status >= 300) return refused(answer);
+      if (ans.status < 200 || ans.status >= 300) return refused(ans);
       if (auditStore) {
         try {
           await recordAuditEvent(auditStore, {
@@ -252,21 +243,20 @@ export function createDirectPersonBrowserService(
       }
       try {
         const installId = personBrowserInstallId(computerId);
-        for (const connection of await deps.recorder.connections.list(actor.id))
-          if (connection.installId === installId)
+        for (const conn of await deps.recorder.connections.list(actor.id))
+          if (conn.installId === installId)
             await deps.recorder.connections.revoke(
               actor.id,
-              connection.id,
+              conn.id,
               "cleared",
             );
       } catch {
         return errJson(BROWSER_SENTENCES.clearedNotFinished, 500);
       }
       if (!wasOpen) return Response.json(await state.currentState(actor.id));
-      const opened = await connector.connect(asAsker(meta));
-      if (!opened.ok) return Response.json(await state.currentState(actor.id));
+      const opened = await connector.connect(toAsker(meta));
       return Response.json(
-        opened.state
+        opened.ok && opened.state
           ? await state.view(actor.id, opened.state)
           : await state.currentState(actor.id),
       );
@@ -277,6 +267,21 @@ export function createDirectPersonBrowserService(
 export function createDirectBotBrowserService(deps: BotBrowserRouteDeps) {
   const runtime = createBotBrowserRuntime(deps);
   const recording = createBotBrowserRecording(deps, runtime);
+
+  const drive = async (
+    actor: AppVariables["actor"],
+    botId: string,
+    path: string,
+    parsed: unknown,
+  ): Promise<Response> =>
+    parsed instanceof Response
+      ? parsed
+      : runtime.drive(
+          await runtime.seatFor(botId, actor),
+          actor.id,
+          path,
+          parsed,
+        );
 
   return {
     async get(actor: AppVariables["actor"], botId: string): Promise<Response> {
@@ -289,49 +294,33 @@ export function createDirectBotBrowserService(deps: BotBrowserRouteDeps) {
       );
     },
 
-    async tabs(
-      actor: AppVariables["actor"],
-      botId: string,
-      rawBody: unknown,
-    ): Promise<Response> {
-      const parsed = parseTabsBody(rawBody, BOT_BROWSER_SENTENCES.notWeb);
-      return parsed instanceof Response
-        ? parsed
-        : runtime.drive(
-            await runtime.seatFor(botId, actor),
-            actor.id,
-            botBrowserComputerPaths.tabs,
-            parsed,
-          );
-    },
+    tabs: (actor: AppVariables["actor"], botId: string, rawBody: unknown) =>
+      drive(
+        actor,
+        botId,
+        botBrowserComputerPaths.tabs,
+        parseTabsBody(rawBody, BOT_BROWSER_SENTENCES.notWeb),
+      ),
 
-    async navigate(
-      actor: AppVariables["actor"],
-      botId: string,
-      rawBody: unknown,
-    ): Promise<Response> {
-      const parsed = parseNavigateBody(rawBody, BOT_BROWSER_SENTENCES.notWeb);
-      return parsed instanceof Response
-        ? parsed
-        : runtime.drive(
-            await runtime.seatFor(botId, actor),
-            actor.id,
-            botBrowserComputerPaths.navigate,
-            parsed,
-          );
-    },
+    navigate: (actor: AppVariables["actor"], botId: string, rawBody: unknown) =>
+      drive(
+        actor,
+        botId,
+        botBrowserComputerPaths.navigate,
+        parseNavigateBody(rawBody, BOT_BROWSER_SENTENCES.notWeb),
+      ),
 
     async recording(
       meta: BrowserRequestMeta,
       botId: string,
       rawBody: unknown,
     ): Promise<Response> {
-      const parsed = parseRecordingBody(rawBody);
-      if (parsed instanceof Response) return parsed;
+      const p = parseRecordingBody(rawBody);
+      if (p instanceof Response) return p;
       const seat = await runtime.seatFor(botId, meta.actor);
-      return parsed.action === "stop"
+      return p.action === "stop"
         ? recording.stop(seat, meta.actor.id)
-        : recording.start(seat, meta, parsed);
+        : recording.start(seat, meta, p);
     },
 
     async narration(
@@ -350,36 +339,29 @@ export function createDirectBotBrowserService(deps: BotBrowserRouteDeps) {
       }
       const { state, slow } = await runtime.report(base, seat);
       if (!state && slow) return runtime.tooSlow();
-      if (state?.recordingBy !== actor.id) {
+      if (state?.recordingBy !== actor.id)
         return errJson(
           state?.recordingBy
             ? BOT_BROWSER_SENTENCES.someoneElses
             : BOT_BROWSER_SENTENCES.nothingRecording,
           409,
         );
-      }
-      let taken: { status: number; body: unknown };
       try {
-        taken = await runtime.ask(
+        const taken = await runtime.ask(
           base,
           seat,
           botBrowserComputerPaths.narration,
-          {
-            body: read.narration,
-          },
+          { body: read.narration },
         );
+        return taken.status < 200 || taken.status >= 300
+          ? runtime.refused(taken)
+          : Response.json({ ok: true });
       } catch (error) {
         return runtime.failed(error);
       }
-      return taken.status < 200 || taken.status >= 300
-        ? runtime.refused(taken)
-        : Response.json({ ok: true });
     },
 
-    clear: async (
-      actor: AppVariables["actor"],
-      botId: string,
-    ): Promise<Response> =>
+    clear: async (actor: AppVariables["actor"], botId: string) =>
       recording.clear(await runtime.seatFor(botId, actor), actor),
 
     wheelReturned: runtime.wheelReturned,
