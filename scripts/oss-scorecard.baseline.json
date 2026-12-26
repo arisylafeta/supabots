@@ -2,45 +2,36 @@
   "metrics": {
     "approvals_loc": 3385,
     "checked_in_generated_loc": 630348,
-    "circular_dep_files": 2,
-    "circular_dep_sccs": 1,
+    "circular_dep_files": 0,
+    "circular_dep_sccs": 0,
     "db_schema_upward_imports": 0,
     "dead_orval_files": 519,
     "duplicate_ssrf_helpers": 1,
     "env_example_lines": 36,
     "env_example_vars": 14,
     "forbidden_runtime_deps": 0,
-    "max_prod_file_loc": 2644,
-    "monoliths_over_500_loc": 121,
-    "monoliths_over_600_loc": 93,
-    "p95_prod_file_loc": 598,
-    "prod_handwritten_loc": 419943,
+    "max_prod_file_loc": 2441,
+    "monoliths_over_500_loc": 111,
+    "monoliths_over_600_loc": 86,
+    "p95_prod_file_loc": 562,
+    "prod_handwritten_loc": 407946,
     "runtime_loc": 2705,
     "server_boot_loc": 326,
     "server_direct_deps": 29,
     "server_imports_agent_computer": 0,
     "transport_direct_db_imports": 0,
-    "type_safety_escapes": 10,
+    "type_safety_escapes": 0,
     "upfront_tool_builders_count": 20,
     "v2_loopback_proxy_loc": 0
   },
   "offenders": {
-    "circular_dep_sccs": [
-      [
-        "app/src/components/chat/generated-image-card.tsx",
-        "app/src/components/chat/tool-part-renderer.tsx"
-      ]
-    ],
+    "circular_dep_sccs": [],
     "db_schema_upward_imports": [],
     "duplicate_ssrf_helpers": [
       "server/src/net/safe-fetch.ts"
     ],
     "forbidden_runtime_deps": [],
     "largest_prod_files": [
-      {
-        "file": "app/src/components/channels/chat-transcript.tsx",
-        "loc": 2644
-      },
       {
         "file": "app/src/components/settings/ai-models-settings.tsx",
         "loc": 2441
@@ -76,13 +67,13 @@
       {
         "file": "app/src/components/plugins/brokered-account-row.tsx",
         "loc": 1690
+      },
+      {
+        "file": "shared/recorder-masking.ts",
+        "loc": 1538
       }
     ],
     "monoliths_over_500_loc": [
-      {
-        "file": "app/src/components/channels/chat-transcript.tsx",
-        "loc": 2644
-      },
       {
         "file": "app/src/components/settings/ai-models-settings.tsx",
         "loc": 2441
@@ -137,23 +128,23 @@
       },
       {
         "file": "app/src/components/app-sidebar/app-sidebar.tsx",
-        "loc": 1370
+        "loc": 1357
       },
       {
         "file": "app/src/components/agents/new-bot-sheet.tsx",
         "loc": 1339
       },
       {
-        "file": "app/src/components/audit/audit-cells.tsx",
-        "loc": 1330
-      },
-      {
         "file": "app/src/components/settings/ai-connection.tsx",
         "loc": 1325
       },
       {
+        "file": "app/src/components/audit/audit-cells.tsx",
+        "loc": 1308
+      },
+      {
         "file": "app/src/components/action-board/action-card.tsx",
-        "loc": 1282
+        "loc": 1304
       },
       {
         "file": "app/src/components/settings/theme-studio.tsx",
@@ -168,12 +159,12 @@
         "loc": 1143
       },
       {
-        "file": "app/src/components/artifacts/renderers/sheet-parser.ts",
-        "loc": 1086
+        "file": "app/src/components/chat/tool-part-renderer.tsx",
+        "loc": 1115
       },
       {
-        "file": "app/src/components/chat/tool-part-renderer.tsx",
-        "loc": 1078
+        "file": "app/src/components/artifacts/renderers/sheet-parser.ts",
+        "loc": 1086
       },
       {
         "file": "app/src/components/artifacts/renderers/doc-pdf-renderer.tsx",
@@ -208,10 +199,6 @@
         "loc": 949
       },
       {
-        "file": "app/src/components/channels/tool-activity.tsx",
-        "loc": 944
-      },
-      {
         "file": "app/src/components/action-board/home-composer.tsx",
         "loc": 938
       },
@@ -240,12 +227,8 @@
         "loc": 882
       },
       {
-        "file": "app/src/lib/chat/use-channel-chat.ts",
-        "loc": 870
-      },
-      {
         "file": "app/src/components/computer/live-screen.tsx",
-        "loc": 858
+        "loc": 857
       },
       {
         "file": "app/src/components/plugins/app-access-action.tsx",
@@ -260,10 +243,6 @@
         "loc": 834
       },
       {
-        "file": "app/src/components/channels/coding-tool-cards.tsx",
-        "loc": 831
-      },
-      {
         "file": "server/src/delivery/router.ts",
         "loc": 807
       },
@@ -274,10 +253,6 @@
       {
         "file": "app/src/components/responsibilities/triggers.tsx",
         "loc": 794
-      },
-      {
-        "file": "app/src/components/tasks/task-thread.tsx",
-        "loc": 790
       },
       {
         "file": "app/src/lib/artifacts/sync.ts",
@@ -292,20 +267,20 @@
         "loc": 768
       },
       {
+        "file": "app/src/components/navigation/mobile-tab-bar.tsx",
+        "loc": 748
+      },
+      {
         "file": "app/src/lib/settings/bot-avatars.ts",
         "loc": 747
       },
       {
-        "file": "app/src/components/plugins/broker-directory.tsx",
-        "loc": 741
-      },
-      {
         "file": "app/src/components/chat/message-list.tsx",
-        "loc": 732
+        "loc": 736
       },
       {
-        "file": "app/src/components/navigation/mobile-tab-bar.tsx",
-        "loc": 716
+        "file": "app/src/components/channels/channel-chat.tsx",
+        "loc": 725
       },
       {
         "file": "app/src/components/artifacts/renderers/sheet-renderer.tsx",
@@ -316,16 +291,8 @@
         "loc": 710
       },
       {
-        "file": "app/src/components/channels/chat-messages.ts",
-        "loc": 710
-      },
-      {
-        "file": "app/src/components/channels/channel-chat.tsx",
-        "loc": 708
-      },
-      {
-        "file": "app/src/components/channels/conversation-view.tsx",
-        "loc": 695
+        "file": "app/src/components/plugins/broker-directory.tsx",
+        "loc": 702
       },
       {
         "file": "app/src/components/memory/memories.tsx",
@@ -508,10 +475,6 @@
         "loc": 538
       },
       {
-        "file": "app/src/components/admin/controls/people-learning.tsx",
-        "loc": 536
-      },
-      {
         "file": "shared/kubernetes-promotion.ts",
         "loc": 532
       },
@@ -536,10 +499,6 @@
         "loc": 516
       },
       {
-        "file": "app/src/components/what-if/action-chips.tsx",
-        "loc": 515
-      },
-      {
         "file": "app/src/components/skeletons/index.tsx",
         "loc": 506
       },
@@ -556,19 +515,11 @@
         "loc": 504
       },
       {
-        "file": "app/src/components/channels/composer/queue.ts",
-        "loc": 502
-      },
-      {
         "file": "app/src/components/layout/detail-panel.tsx",
         "loc": 502
       }
     ],
     "monoliths_over_600_loc": [
-      {
-        "file": "app/src/components/channels/chat-transcript.tsx",
-        "loc": 2644
-      },
       {
         "file": "app/src/components/settings/ai-models-settings.tsx",
         "loc": 2441
@@ -623,23 +574,23 @@
       },
       {
         "file": "app/src/components/app-sidebar/app-sidebar.tsx",
-        "loc": 1370
+        "loc": 1357
       },
       {
         "file": "app/src/components/agents/new-bot-sheet.tsx",
         "loc": 1339
       },
       {
-        "file": "app/src/components/audit/audit-cells.tsx",
-        "loc": 1330
-      },
-      {
         "file": "app/src/components/settings/ai-connection.tsx",
         "loc": 1325
       },
       {
+        "file": "app/src/components/audit/audit-cells.tsx",
+        "loc": 1308
+      },
+      {
         "file": "app/src/components/action-board/action-card.tsx",
-        "loc": 1282
+        "loc": 1304
       },
       {
         "file": "app/src/components/settings/theme-studio.tsx",
@@ -654,12 +605,12 @@
         "loc": 1143
       },
       {
-        "file": "app/src/components/artifacts/renderers/sheet-parser.ts",
-        "loc": 1086
+        "file": "app/src/components/chat/tool-part-renderer.tsx",
+        "loc": 1115
       },
       {
-        "file": "app/src/components/chat/tool-part-renderer.tsx",
-        "loc": 1078
+        "file": "app/src/components/artifacts/renderers/sheet-parser.ts",
+        "loc": 1086
       },
       {
         "file": "app/src/components/artifacts/renderers/doc-pdf-renderer.tsx",
@@ -694,10 +645,6 @@
         "loc": 949
       },
       {
-        "file": "app/src/components/channels/tool-activity.tsx",
-        "loc": 944
-      },
-      {
         "file": "app/src/components/action-board/home-composer.tsx",
         "loc": 938
       },
@@ -726,12 +673,8 @@
         "loc": 882
       },
       {
-        "file": "app/src/lib/chat/use-channel-chat.ts",
-        "loc": 870
-      },
-      {
         "file": "app/src/components/computer/live-screen.tsx",
-        "loc": 858
+        "loc": 857
       },
       {
         "file": "app/src/components/plugins/app-access-action.tsx",
@@ -746,10 +689,6 @@
         "loc": 834
       },
       {
-        "file": "app/src/components/channels/coding-tool-cards.tsx",
-        "loc": 831
-      },
-      {
         "file": "server/src/delivery/router.ts",
         "loc": 807
       },
@@ -760,10 +699,6 @@
       {
         "file": "app/src/components/responsibilities/triggers.tsx",
         "loc": 794
-      },
-      {
-        "file": "app/src/components/tasks/task-thread.tsx",
-        "loc": 790
       },
       {
         "file": "app/src/lib/artifacts/sync.ts",
@@ -778,20 +713,20 @@
         "loc": 768
       },
       {
+        "file": "app/src/components/navigation/mobile-tab-bar.tsx",
+        "loc": 748
+      },
+      {
         "file": "app/src/lib/settings/bot-avatars.ts",
         "loc": 747
       },
       {
-        "file": "app/src/components/plugins/broker-directory.tsx",
-        "loc": 741
-      },
-      {
         "file": "app/src/components/chat/message-list.tsx",
-        "loc": 732
+        "loc": 736
       },
       {
-        "file": "app/src/components/navigation/mobile-tab-bar.tsx",
-        "loc": 716
+        "file": "app/src/components/channels/channel-chat.tsx",
+        "loc": 725
       },
       {
         "file": "app/src/components/artifacts/renderers/sheet-renderer.tsx",
@@ -802,16 +737,8 @@
         "loc": 710
       },
       {
-        "file": "app/src/components/channels/chat-messages.ts",
-        "loc": 710
-      },
-      {
-        "file": "app/src/components/channels/channel-chat.tsx",
-        "loc": 708
-      },
-      {
-        "file": "app/src/components/channels/conversation-view.tsx",
-        "loc": 695
+        "file": "app/src/components/plugins/broker-directory.tsx",
+        "loc": 702
       },
       {
         "file": "app/src/components/memory/memories.tsx",
@@ -940,13 +867,7 @@
     ],
     "server_imports_agent_computer": [],
     "transport_direct_db_imports": [],
-    "type_safety_escapes": {
-      "app/src/components/agents/orb/ai-core.tsx": 1,
-      "app/src/components/chat/tool-part-renderer.tsx": 6,
-      "app/src/components/computer/live-screen.tsx": 1,
-      "app/src/components/edition/openbot-logo.tsx": 1,
-      "app/src/components/navigation/mobile-tab-bar.tsx": 1
-    },
+    "type_safety_escapes": {},
     "upfront_tool_builders_count": [
       "server/src/action-cards/tools.ts:createActionCardTools",
       "server/src/artifacts/tools.ts:createArtifactTools",
